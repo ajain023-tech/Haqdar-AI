@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
-from backend.core.states import find_state, normalise_state
+from backend.core.states import STATES, find_state, normalise_state
 from backend.providers.llm import LLM, get_fast_llm
 
 PROFILE_FIELDS = ["state", "age", "gender", "occupation", "annual_income", "land_acres",
@@ -30,8 +30,23 @@ OCCUPATION_ORDER = ["construction_worker", "street_vendor", "fisherman", "farmer
 
 _HINDI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
+# Acres per bigha, by canonical state name. A bigha is a very different size from state to state (and
+# sometimes district to district), so we only convert where a confirmed figure is listed here. Unknown
+# state or no figure -> land_acres stays empty, the engine says "maybe" and the follow-up asks again.
+BIGHA_ACRES: Dict[str, float] = {}
+assert all(k in STATES for k in BIGHA_ACRES), "BIGHA_ACRES keys must be canonical state names"
 
-def _rules_extract(text: str) -> Dict[str, Any]:
+_BIGHA = re.compile(r"bigha|बीघा|बिघा")
+
+
+def bigha_to_acres(bigha: float, state: Optional[str]) -> Optional[float]:
+    """Convert with the state's own bigha size, or None when the state or its size is unknown."""
+    per = BIGHA_ACRES.get(normalise_state(state) or "")
+    return round(bigha * per, 2) if per else None
+
+
+def _rules_extract(text: str, state_hint: Optional[str] = None) -> Dict[str, Any]:
+    """`state_hint` = the state already known for this user (for bigha); a state named in `text` wins."""
     t = text.translate(_HINDI_DIGITS)
     low = t.lower()
     out: Dict[str, Any] = {}
@@ -69,14 +84,15 @@ def _rules_extract(text: str) -> Dict[str, Any]:
             val *= 12  # monthly income -> yearly
         out["annual_income"] = int(val)
 
-    land = re.search(r"([\d.]+)\s*(acre|acres|एकड़|bigha|बीघा|hectare|hectares|हेक्टेयर)", low)
+    land = re.search(r"([\d.]+)\s*(acre|acres|एकड़|bigha|बीघा|बिघा|hectare|hectares|हेक्टेयर)", low)
     if land:
-        acres = float(land.group(1))
-        if land.group(2) in ("bigha", "बीघा"):
-            acres *= 0.62  # UP pucca bigha ≈ 0.62 acre
+        acres: Optional[float] = float(land.group(1))
+        if _BIGHA.fullmatch(land.group(2)):
+            acres = bigha_to_acres(acres, out.get("state") or state_hint)  # None = size unknown: don't guess
         elif land.group(2).startswith(("hectare", "हेक्टेयर")):
             acres *= 2.47
-        out["land_acres"] = round(acres, 2)
+        if acres is not None:
+            out["land_acres"] = round(acres, 2)
 
     for cat in ("SC", "ST", "OBC", "EWS"):
         if re.search(rf"\b{cat}\b", t):
@@ -101,6 +117,8 @@ def answer_followup(text: str, fld: str) -> Dict[str, Any]:
     """Interpret a short reply to the follow-up question we just asked about `fld`."""
     t = text.strip().translate(_HINDI_DIGITS)
     low = t.lower()
+    if fld == "land_acres" and _BIGHA.search(low):
+        return {}  # "5 bigha" is never 5 acres; _rules_extract converts it if the state's size is known
     if fld in ("bpl", "disability"):
         if NO.search(low):
             return {fld: False}
@@ -136,6 +154,7 @@ def _llm_extract(llm: LLM, text: str) -> Dict[str, Any]:
         "state = Indian state name in English; age, annual_income (INR per year), land_acres = numbers; "
         "gender = male|female; social_category = SC|ST|OBC|General; disability, bpl = booleans; "
         "occupation = one word like farmer, student, labourer, street_vendor, artisan, entrepreneur.\n"
+        "If land is given in bigha, omit land_acres (bigha size differs by state; we convert it ourselves).\n"
         "Omit anything not stated. Never include names, phone numbers or ID numbers.\n\n"
         f"Message: {text}"
     )
@@ -150,7 +169,8 @@ def extract_profile(text: str, existing: Optional[Dict[str, Any]] = None, llm: O
     `pending` = the field our last follow-up asked about, so "haan" / "नहीं" / "45" fill it in.
     """
     llm = llm or get_fast_llm()
-    found = _rules_extract(text)
+    known_state = (existing or {}).get("state")
+    found = _rules_extract(text, state_hint=known_state)
     if pending:
         found = {**answer_followup(text, pending), **found}
     if not llm.is_fake:
@@ -158,6 +178,13 @@ def extract_profile(text: str, existing: Optional[Dict[str, Any]] = None, llm: O
             found.update({k: v for k, v in _llm_extract(llm, text).items() if v not in (None, "")})
         except Exception:  # noqa: BLE001 - regex result still stands
             pass
+        if _BIGHA.search(text.lower()):
+            # Only our per-state table converts bigha; never keep an LLM's own guess.
+            rules_land = _rules_extract(text, state_hint=found.get("state") or known_state).get("land_acres")
+            if rules_land is None:
+                found.pop("land_acres", None)
+            else:
+                found["land_acres"] = rules_land
     if found.get("state"):
         found["state"] = normalise_state(found["state"])  # the LLM may say "Jammu & Kashmir" or "Orissa"
     merged = dict(existing or {})

@@ -24,9 +24,10 @@ QUESTIONS: Dict[str, Dict[str, str]] = {
     "annual_income": {"en": "What is your family's yearly income, roughly?",
                       "hi": "आपके परिवार की सालाना आय लगभग कितनी है?",
                       "hinglish": "Aapke parivar ki saalana income lagbhag kitni hai?"},
-    "land_acres": {"en": "How much farm land do you own (in acres or bigha)?",
-                   "hi": "आपके पास कितनी खेती की ज़मीन है (एकड़ या बीघा में)?",
-                   "hinglish": "Aapke paas kitni kheti ki zameen hai (acre ya bigha mein)?"},
+    # Acres / hectares only: a bigha reply is converted only for states listed in profile.BIGHA_ACRES.
+    "land_acres": {"en": "How much farm land do you own, in acres (or hectares)?",
+                   "hi": "आपके पास कितनी खेती की ज़मीन है, एकड़ (या हेक्टेयर) में?",
+                   "hinglish": "Aapke paas kitni kheti ki zameen hai, acre (ya hectare) mein?"},
     "occupation": {"en": "What work do you do?", "hi": "आप क्या काम करते हैं?", "hinglish": "Aap kya kaam karte hain?"},
     "social_category": {"en": "Which category do you belong to: General, OBC, SC or ST?",
                         "hi": "आप किस वर्ग से हैं: सामान्य, ओबीसी, एससी या एसटी?",
