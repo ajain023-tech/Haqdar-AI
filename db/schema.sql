@@ -20,9 +20,12 @@ CREATE TABLE IF NOT EXISTS schemes (
     source_url         text,
     pdf_url            text,
     content_hash       text,
+    popularity         int NOT NULL DEFAULT 0,               -- ranking signal; never written by refresh
     last_checked       timestamptz NOT NULL DEFAULT now(),
     updated_at         timestamptz NOT NULL DEFAULT now()
 );
+-- Migrations for databases created before a column existed (no-ops on a fresh database).
+ALTER TABLE schemes ADD COLUMN IF NOT EXISTS popularity int NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS scheme_versions (
     id           serial PRIMARY KEY,
