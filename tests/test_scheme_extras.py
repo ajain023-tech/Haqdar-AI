@@ -51,3 +51,10 @@ def test_update_meta_only_known_fields(store):
     assert store.update_meta("pm-kisan", {"benefit_amount": 6000, "criteria": {"x": 1}})
     s = store.get_scheme("pm-kisan")
     assert s["benefit_amount"] == 6000 and "x" not in (s.get("criteria") or {})
+
+
+def test_scheme_list_for_sitemap(store):
+    body = TestClient(app).get("/schemes").json()
+    assert body["count"] == 5 and {"slug", "name", "state"} <= set(body["schemes"][0])
+    up = TestClient(app).get("/schemes", params={"state": "Uttar Pradesh"}).json()
+    assert "ksy" in {s["slug"] for s in up["schemes"]}
