@@ -163,3 +163,19 @@ def test_refresh_single_state_still_scopes(raw_dir, monkeypatch):
     monkeypatch.setattr(refresh, "STATE", "Uttar Pradesh")
     _write(raw_dir, raw_page(slug="bihar-scheme", level="state", state="Bihar"))
     assert refresh.process_slug("bihar-scheme", MemoryStore())["status"] == "out_of_scope"
+
+
+def test_refresh_retries_then_skips_a_failing_scheme(monkeypatch):
+    from ingest import refresh
+    calls = {"n": 0}
+
+    def flaky(slug, store):
+        calls["n"] += 1
+        if slug == "bad" or calls["n"] == 1:
+            raise RuntimeError("SSL SYSCALL error: Operation timed out")
+        return {"slug": slug, "status": "unchanged"}
+
+    monkeypatch.setattr(refresh, "process_slug", flaky)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    assert refresh._process_with_retry("good", None, log=lambda m: None)["status"] == "unchanged"
+    assert refresh._process_with_retry("bad", None, log=lambda m: None)["status"] == "error"

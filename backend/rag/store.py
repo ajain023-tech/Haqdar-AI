@@ -364,8 +364,13 @@ class PgStore(Store):
         if column not in self.VECTOR_COLUMNS:
             raise ValueError(f"unknown embedding column {column!r}")
         self.col, self.vtype = column, self.VECTOR_COLUMNS[column]
-        self.pool = ConnectionPool(dsn, min_size=min_size, max_size=max_size, kwargs={"row_factory": dict_row},
-                                   configure=_configure, open=True)
+        # Free-tier Postgres drops idle SSL connections: validate each connection on checkout (a dead one is
+        # replaced instead of failing the request), keep TCP alive, and recycle connections every 10 minutes.
+        self.pool = ConnectionPool(dsn, min_size=min_size, max_size=max_size,
+                                   kwargs={"row_factory": dict_row, "keepalives": 1, "keepalives_idle": 30,
+                                           "keepalives_interval": 10, "keepalives_count": 3},
+                                   configure=_configure, check=ConnectionPool.check_connection,
+                                   max_idle=300, max_lifetime=600, open=True)
 
     @staticmethod
     def init_schema(dsn: str, path: str = "db/schema.sql") -> None:
