@@ -29,7 +29,7 @@ from ingest import scraper  # noqa: E402
 from ingest.criteria import extract_criteria  # noqa: E402
 from ingest.parse import parse_raw  # noqa: E402
 
-STATE = os.environ.get("HAQDAR_STATE", "Uttar Pradesh")   # central schemes + this state
+STATE = os.environ.get("HAQDAR_STATE", "any")   # "any" = central + every state; or one state name
 STALE_AFTER_DAYS = 30
 
 

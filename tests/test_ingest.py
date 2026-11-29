@@ -143,3 +143,23 @@ def test_rich_text_fallback_when_markdown_missing():
                       {"type": "ul_list", "children": [{"type": "list_item", "children": [{"text": "Rs.500 after 80"}]}]}]
     rec = parse_raw({"en": page})
     assert rec["sections"]["en"]["benefits"] == "A pension of Rs.300/- per month. Rs.500 after 80."
+
+
+def test_refresh_default_scope_is_every_state(monkeypatch):
+    import importlib
+    monkeypatch.delenv("HAQDAR_STATE", raising=False)
+    assert importlib.reload(refresh).STATE == "any"
+
+
+def test_refresh_any_state_keeps_non_up_schemes(raw_dir, monkeypatch):
+    monkeypatch.setattr(refresh, "STATE", "any")
+    store = MemoryStore()
+    _write(raw_dir, raw_page(slug="bihar-scheme", level="state", state="Bihar"))
+    out = refresh.process_slug("bihar-scheme", store)
+    assert out["status"] == "added" and store.get_scheme("bihar-scheme")["state"] == "Bihar"
+
+
+def test_refresh_single_state_still_scopes(raw_dir, monkeypatch):
+    monkeypatch.setattr(refresh, "STATE", "Uttar Pradesh")
+    _write(raw_dir, raw_page(slug="bihar-scheme", level="state", state="Bihar"))
+    assert refresh.process_slug("bihar-scheme", MemoryStore())["status"] == "out_of_scope"

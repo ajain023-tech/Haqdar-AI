@@ -79,5 +79,5 @@ class EligibilityResponse(BaseModel):
 class IngestRequest(BaseModel):
     source: Literal["hf", "scraper"] = "hf"   # scraper = Person B's ingest.refresh.run()
     slugs: Optional[List[str]] = None
-    state: str = "Uttar Pradesh"
+    state: str = "any"   # "any" = central + every state; or one state name
     limit: int = 0
