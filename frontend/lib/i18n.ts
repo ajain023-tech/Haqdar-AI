@@ -32,6 +32,20 @@ export const STRINGS = {
     resultTitle: "Your scheme results", profileTitle: "Based on",
     notFound: "Scheme not found.", checklistHelp: "Tick each document as you collect it. Saved on this phone.",
     mock: "Demo mode: sample data, not connected to the server.",
+    moneyTitle: "You may be eligible for", perYear: "a year, across", schemesWord: "schemes",
+    moneyMaybe: "Up to {amt} more from {n} schemes if you answer a few questions.",
+    moneyNote: "Estimate from each scheme's official benefit text. Final amounts are set by the department.",
+    readyTitle: "Document readiness", readyHelp: "Tick the documents you already have.",
+    readyNow: "Ready to apply now", getFirst: "Get these first",
+    onlineApply: "Apply online", offlineApply: "Apply at an office / CSC",
+    navCheck: "Check a forward", navCoverage: "Coverage",
+    checkTitle: "Is this scheme real?", checkHelp: "Paste a WhatsApp or SMS message about a scheme. We check it against official government data.",
+    checkPlaceholder: "e.g. PM Free Laptop Yojana 2026 — register now at …", checkButton: "Check",
+    verdictOfficial: "Official scheme", verdictSimilar: "Not found — similar real schemes", verdictNotFound: "Not found in official data",
+    redFlags: "Warning signs", closest: "Real schemes",
+    coverageTitle: "Schemes covered", coverageHelp: "Schemes loaded from myScheme.gov.in, per state. \"With rules\" = eligibility we can check automatically.",
+    colState: "State / UT", colSchemes: "Schemes", colRules: "With rules", colVerified: "Verified", central: "Central (all India)",
+    ofOfficial: "of {n} listed on myScheme",
   },
   hi: {
     tagline: "हक़ से, अपनी योजना",
@@ -63,6 +77,20 @@ export const STRINGS = {
     resultTitle: "आपकी योजनाओं के नतीजे", profileTitle: "इस जानकारी के आधार पर",
     notFound: "योजना नहीं मिली।", checklistHelp: "हर दस्तावेज़ मिलने पर टिक करें। यह इसी फ़ोन में सेव रहता है।",
     mock: "डेमो मोड: नमूना डेटा, सर्वर से जुड़ा नहीं।",
+    moneyTitle: "आप पात्र हो सकते हैं", perYear: "सालाना, कुल", schemesWord: "योजनाओं में",
+    moneyMaybe: "कुछ सवालों के जवाब देने पर {n} योजनाओं से {amt} तक और।",
+    moneyNote: "हर योजना के आधिकारिक लाभ विवरण से अनुमान। अंतिम राशि विभाग तय करता है।",
+    readyTitle: "दस्तावेज़ तैयारी", readyHelp: "जो दस्तावेज़ आपके पास हैं, उन पर टिक करें।",
+    readyNow: "अभी आवेदन कर सकते हैं", getFirst: "पहले ये बनवाएँ",
+    onlineApply: "ऑनलाइन आवेदन", offlineApply: "दफ़्तर / CSC पर आवेदन",
+    navCheck: "मैसेज जाँचें", navCoverage: "कवरेज",
+    checkTitle: "क्या यह योजना असली है?", checkHelp: "किसी योजना के बारे में आया WhatsApp या SMS संदेश चिपकाएँ। हम इसे सरकारी आँकड़ों से मिलाते हैं।",
+    checkPlaceholder: "जैसे: पीएम फ्री लैपटॉप योजना 2026 — अभी रजिस्टर करें …", checkButton: "जाँचें",
+    verdictOfficial: "आधिकारिक योजना", verdictSimilar: "नहीं मिली — मिलती-जुलती असली योजनाएँ", verdictNotFound: "सरकारी आँकड़ों में नहीं मिली",
+    redFlags: "चेतावनी के संकेत", closest: "असली योजनाएँ",
+    coverageTitle: "शामिल योजनाएँ", coverageHelp: "myScheme.gov.in से ली गई योजनाएँ, राज्यवार। \"नियम सहित\" = जिनकी पात्रता अपने-आप जाँची जा सकती है।",
+    colState: "राज्य / केंद्रशासित", colSchemes: "योजनाएँ", colRules: "नियम सहित", colVerified: "जाँची गईं", central: "केंद्र (पूरा भारत)",
+    ofOfficial: "myScheme पर {n} में से",
   },
 } as const;
 
@@ -73,4 +101,10 @@ export const FIELD_LABELS: Record<string, { en: string; hi: string }> = {
   occupation: { en: "Work", hi: "काम" }, annual_income: { en: "Yearly income", hi: "सालाना आय" },
   land_acres: { en: "Land (acres)", hi: "ज़मीन (एकड़)" }, social_category: { en: "Category", hi: "वर्ग" },
   disability: { en: "Disability", hi: "दिव्यांगता" }, bpl: { en: "BPL card", hi: "बीपीएल कार्ड" },
+  marital_status: { en: "Marital status", hi: "वैवाहिक स्थिति" }, residence: { en: "Village / city", hi: "गाँव / शहर" },
+  minority: { en: "Minority community", hi: "अल्पसंख्यक" },
 };
+
+export function inr(n: number, lang: string): string {
+  return "₹" + Math.round(n).toLocaleString(lang === "hi" ? "hi-IN" : "en-IN");
+}

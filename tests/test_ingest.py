@@ -71,7 +71,7 @@ def test_criteria_normalise_validates_llm_output():
                    "social_category": "sc", "bpl": "yes", "extra": 1}, "ALL")
     assert c == {"states": ["ALL"], "age": {"min": 18}, "gender": "any", "occupation": ["farmer"],
                  "land_acres": None, "annual_income": {"max": 200000}, "social_category": ["SC"],
-                 "disability": None, "bpl": None}
+                 "disability": None, "bpl": None, "marital_status": None, "residence": None, "minority": None}
     assert normalise({"states": ["ALL"]}, "Uttar Pradesh")["states"] == ["Uttar Pradesh"]
     assert diff_criteria({"age": {"min": 18}}, {"age": {"min": 21}}) == ["age"]
 

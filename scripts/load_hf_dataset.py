@@ -267,7 +267,7 @@ def fetch_pdf_text(client: httpx.Client, slug: str) -> Optional[str]:
         return None
 
 
-def load(state: str = "Uttar Pradesh", limit: int = 0, slugs: Optional[List[str]] = None, dump: str = "",
+def load(state: str = "any", limit: int = 0, slugs: Optional[List[str]] = None, dump: str = "",
          from_jsonl: str = "", workers: int = 8, store=None, log=print) -> Dict[str, int]:
     """Download (or read) + parse + index. Returns counts of added / updated / unchanged schemes."""
     store = store or get_store()
@@ -317,7 +317,7 @@ def load(state: str = "Uttar Pradesh", limit: int = 0, slugs: Optional[List[str]
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--state", default="Uttar Pradesh", help="state to keep besides central schemes; 'any' = all")
+    ap.add_argument("--state", default="any", help="state to keep besides central schemes; 'any' = all")
     ap.add_argument("--limit", type=int, default=0, help="max schemes to index (0 = no limit)")
     ap.add_argument("--slugs", default="", help="comma-separated slugs to load (overrides the listing)")
     ap.add_argument("--dump", default="", help="also write parsed records to this JSONL file")

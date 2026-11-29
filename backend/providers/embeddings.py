@@ -1,6 +1,10 @@
-"""Embedding provider interface. Gemini embeddings by default; `HashEmbedder` for offline runs.
+"""Embedding provider interface.
 
-Swap to bge-m3 on a Hugging Face Space by adding a class here and setting EMBED_PROVIDER.
+* `GeminiEmbedder` — gemini-embedding-001 (free tier: 1,000 texts/day, too few for 5,000 schemes).
+* `E5Embedder`     — intfloat/multilingual-e5-small (384 dims, Hindi + English), free:
+                     bulk documents run locally (sentence-transformers), queries go to EMBED_URL
+                     (the free Gradio Space in embed_space/) or the local model when it is installed.
+* `HashEmbedder`   — offline runs and tests.
 """
 from __future__ import annotations
 
@@ -90,6 +94,75 @@ class GeminiEmbedder(Embedder):
         return self._batch([text], "RETRIEVAL_QUERY", wait=False)[0]  # a user is waiting: never sleep
 
 
+class E5Embedder(Embedder):
+    """multilingual-e5-small. Texts need the "query: " / "passage: " prefixes the model was trained with.
+
+    Uses the local model when sentence-transformers is installed (ingestion, Docker), else POSTs to
+    `url` + "/embed" ({"texts": [...], "kind": "query"|"passage"} -> {"embeddings": [[...]]}).
+    """
+    name = "e5"
+    batch_size = 64
+
+    def __init__(self, model: str = "intfloat/multilingual-e5-small", dim: int = 384, url: str = "",
+                 token: str = "", prefer_local: Optional[bool] = None) -> None:
+        self.model_name, self.dim, self.url, self.token = model, dim, url.rstrip("/"), token
+        self._model = None
+        if prefer_local is None:
+            prefer_local = not self.url
+        if prefer_local:
+            try:
+                from sentence_transformers import SentenceTransformer
+                self._model = SentenceTransformer(model, device=_torch_device())
+                self._model.max_seq_length = 512   # bounds memory; chunks are shorter anyway
+            except Exception:  # noqa: BLE001 - not installed: remote only
+                self._model = None
+        if self._model is None and not self.url:
+            raise RuntimeError("E5Embedder needs sentence-transformers installed or EMBED_URL set")
+        self._client = httpx.Client(timeout=30.0)
+
+    def _embed(self, texts: List[str], kind: str) -> List[List[float]]:
+        prefixed = [f"{kind}: {t[:2000]}" for t in texts]
+        if self._model is not None:
+            vecs = self._model.encode(prefixed, batch_size=self.batch_size, normalize_embeddings=True,
+                                      show_progress_bar=False)
+            record_usage("embed", tokens_in=sum(len(t) // 4 for t in texts), calls=0)
+            return [list(map(float, v)) for v in vecs]
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        r = self._client.post(f"{self.url}/embed", json={"texts": texts, "kind": kind}, headers=headers)
+        if r.status_code in (429, 503):
+            raise EmbeddingQuotaExceeded(f"embedding service busy ({r.status_code})")
+        r.raise_for_status()
+        record_usage("embed", tokens_in=sum(len(t) // 4 for t in texts), calls=1)
+        return [_normalize(v) for v in r.json()["embeddings"]]
+
+    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        out: List[List[float]] = []
+        step = self.batch_size * (8 if self._model is not None else 1)
+        for i in range(0, len(texts), step):
+            out.extend(self._embed(texts[i:i + step], "passage"))
+        return out
+
+    def embed_query(self, text: str) -> List[float]:
+        return self._embed([text], "query")[0]
+
+
+def _torch_device() -> str:
+    """E5_DEVICE=cpu|mps|cuda; default cpu (a laptop GPU shared with other apps runs out of memory)."""
+    import os
+    want = os.environ.get("E5_DEVICE", "cpu")
+    if want == "cpu":
+        return "cpu"
+    try:
+        import torch
+        if want == "cuda" and torch.cuda.is_available():
+            return "cuda"
+        if want == "mps" and torch.backends.mps.is_available():
+            return "mps"
+    except Exception:  # noqa: BLE001
+        pass
+    return "cpu"
+
+
 _TOKEN = re.compile(r"[\wऀ-ॿ]+", re.UNICODE)
 
 
@@ -146,7 +219,9 @@ def get_embedder(settings: Optional[Settings] = None) -> Embedder:
     global _embedder
     if _embedder is None:
         s = settings or get_settings()
-        if s.embed_provider == "gemini" and s.gemini_api_key:
+        if s.embed_provider == "e5":
+            _embedder = E5Embedder(s.embed_model, s.embed_dim, url=s.embed_url, token=s.embed_token)
+        elif s.embed_provider == "gemini" and s.gemini_api_key:
             _embedder = GeminiEmbedder(s.gemini_api_key, s.embed_model, s.embed_dim)
         else:
             _embedder = HashEmbedder(s.embed_dim)

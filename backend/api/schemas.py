@@ -16,9 +16,12 @@ class Profile(BaseModel):
     occupation: Optional[str] = None
     annual_income: Optional[int] = Field(None, ge=0)
     land_acres: Optional[float] = Field(None, ge=0)
-    social_category: Optional[Literal["SC", "ST", "OBC", "General"]] = None
+    social_category: Optional[Literal["SC", "ST", "OBC", "General", "EWS"]] = None
     disability: Optional[bool] = None
     bpl: Optional[bool] = None
+    marital_status: Optional[Literal["never_married", "married", "widowed", "divorced", "separated"]] = None
+    residence: Optional[Literal["rural", "urban"]] = None
+    minority: Optional[bool] = None
 
     model_config = {"extra": "ignore"}
 
@@ -57,6 +60,11 @@ class EligibilityRequest(BaseModel):
     limit: int = Field(50, ge=1, le=500)
 
 
+class CheckRequest(BaseModel):
+    text: str = Field(..., min_length=3, max_length=4000)
+    lang: Literal["en", "hi"] = "en"
+
+
 class EligibilityItem(BaseModel):
     slug: str
     name: str
@@ -67,6 +75,10 @@ class EligibilityItem(BaseModel):
     source_url: Optional[str] = None
     last_checked: Optional[str] = None
     verification: Optional[str] = None
+    benefit_amount: Optional[int] = None
+    documents_required: List[str] = []
+    apply_mode: List[str] = []
+    state: Optional[str] = None
 
 
 class EligibilityResponse(BaseModel):
@@ -74,10 +86,11 @@ class EligibilityResponse(BaseModel):
     counts: Dict[str, int]
     schemes: List[EligibilityItem]
     follow_up: Optional[Dict[str, Any]] = None
+    money: Optional[Dict[str, Any]] = None
 
 
 class IngestRequest(BaseModel):
     source: Literal["hf", "scraper"] = "hf"   # scraper = Person B's ingest.refresh.run()
     slugs: Optional[List[str]] = None
-    state: str = "Uttar Pradesh"
+    state: str = "any"          # "any" = every state + central; or one state's name
     limit: int = 0

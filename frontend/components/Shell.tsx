@@ -62,6 +62,11 @@ export function Shell({ children }: { children: ReactNode }) {
       {!online && <div role="status" className="bg-amber-100 px-4 py-2 text-sm text-amber-900">{t.offline}</div>}
       {USE_MOCK && <div className="bg-sky-50 px-4 py-1.5 text-xs text-sky-800">{t.mock}</div>}
 
+      <nav className="flex gap-4 border-b border-stone-100 px-4 py-2 text-sm">
+        <Link href="/check" className="text-emerald-800 underline-offset-2 hover:underline">{t.navCheck}</Link>
+        <Link href="/coverage" className="text-emerald-800 underline-offset-2 hover:underline">{t.navCoverage}</Link>
+      </nav>
+
       <main className="flex-1 px-4 py-4">{children}</main>
 
       <footer className="border-t border-stone-200 px-4 py-4 text-xs text-stone-500">
