@@ -79,3 +79,14 @@ def test_set_verification_and_criteria(pg):
     s = pg.get_scheme("pmuy")
     assert s["verification"] == "verified" and s["criteria"]["_extracted_by"] == "human"
     assert not pg.set_verification("no-such-scheme", "verified")
+
+
+def test_popularity_defaults_to_zero_and_survives_reindex(pg):
+    slug, sections = SCHEMES[0][0]["slug"], dict(SCHEMES[0][1])
+    assert pg.get_scheme(slug)["popularity"] == 0
+    with pg.pool.connection() as conn:
+        conn.execute("UPDATE schemes SET popularity = 7 WHERE slug = %s", (slug,))
+    sections["details"] = sections.get("details", "") + " Updated text."
+    changed = dict(SCHEMES[0][0], content_hash=content_hash({"en": sections}))
+    assert index_scheme(changed, {"en": sections}, store=pg) == "updated"
+    assert pg.get_scheme(slug)["popularity"] == 7  # refresh never writes popularity

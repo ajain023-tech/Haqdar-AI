@@ -9,6 +9,7 @@ import html
 import re
 from typing import Any, Dict, List, Optional
 
+from backend.core.states import normalise_state
 from scripts.load_hf_dataset import (MYSCHEME_URL, bootstrap_criteria, parse_pdf_text, pick_category,
                                      split_documents)
 
@@ -126,7 +127,7 @@ def document_list(doc_json: Dict[str, Any], lang: str = "en") -> List[str]:
     d = ((doc_json or {}).get("data") or {}).get(lang) or {}
     items = []
     for it in _slate_items(d.get("documents_required") or []):
-        label = re.split(r"\s[-–]\s|:", it, 1)[0].strip()
+        label = re.split(r"\s[-–]\s|:", it, maxsplit=1)[0].strip()
         if 2 < len(label) <= 90 and label.lower() not in {i.lower() for i in items}:
             items.append(label)
     return items[:25]
@@ -192,7 +193,7 @@ def parse_raw(raw_by_lang: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]
             benefits_hi = sections_by_lang["hi"].get("benefits")
 
     level = (_label(b.get("level")) or "").lower()
-    state = _label(b.get("state")) if level == "state" else None
+    state = normalise_state(_label(b.get("state"))) if level == "state" else None  # canonical spelling
     en_secs = sections_by_lang["en"]
     tags = [t for t in b.get("tags") or [] if isinstance(t, str)]
     cats = [c for c in (_label(x) for x in b.get("schemeCategory") or []) if c]

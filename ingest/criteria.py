@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from backend.core.states import normalise_state
 from backend.providers.llm import LLM, get_llm
 from scripts.load_hf_dataset import bootstrap_criteria
 
@@ -71,6 +72,7 @@ def normalise(raw: Dict[str, Any], state: str) -> Dict[str, Any]:
     states = raw.get("states")
     if not isinstance(states, list) or not states or not all(isinstance(s, str) for s in states):
         states = [state] if state != "ALL" else ["ALL"]
+    states = list(dict.fromkeys("ALL" if s.strip().upper() == "ALL" else normalise_state(s) for s in states))
     if state != "ALL":
         states = [state]  # a state scheme is for that state, whatever the text implies
     gender = raw.get("gender") if raw.get("gender") in ("male", "female") else "any"

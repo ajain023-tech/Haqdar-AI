@@ -128,3 +128,50 @@ def test_short_followup_reply_keeps_question_and_language(store):
     assert second["profile"]["bpl"] is True
     assert second["schemes"][0]["slug"] == "ignwps"           # still about the original question
     assert second["schemes"][0]["verdict"] == "eligible"
+
+
+# ---- bigha: converted only with a confirmed per-state size, never guessed ----
+from backend.rules import profile as profile_mod  # noqa: E402
+
+
+def test_bigha_not_converted_without_a_known_size():
+    p = profile_mod.extract_profile("UP ka kisan, 5 bigha zameen")
+    assert p["state"] == "Uttar Pradesh" and "land_acres" not in p
+
+
+def test_bigha_converted_with_state_size(monkeypatch):
+    monkeypatch.setitem(profile_mod.BIGHA_ACRES, "Uttar Pradesh", 0.5)  # test value, not a real figure
+    assert profile_mod.extract_profile("UP ka kisan, 5 bigha zameen")["land_acres"] == 2.5
+    # state known from earlier in the conversation
+    assert profile_mod.extract_profile("5 बीघा", existing={"state": "Uttar Pradesh"})["land_acres"] == 2.5
+    # another state's size is not borrowed
+    assert "land_acres" not in profile_mod.extract_profile("Bihar, 5 bigha")
+    assert "land_acres" not in profile_mod.extract_profile("5 bigha")  # no state at all
+
+
+def test_bigha_followup_reply_is_not_read_as_acres():
+    p = profile_mod.extract_profile("3 bigha", existing={"state": "Bihar"}, pending="land_acres")
+    assert "land_acres" not in p
+    assert profile_mod.extract_profile("3", existing={"state": "Bihar"}, pending="land_acres")["land_acres"] == 3
+
+
+def test_acres_and_hectares_still_convert():
+    assert profile_mod.extract_profile("2 acre")["land_acres"] == 2
+    assert profile_mod.extract_profile("1 hectare")["land_acres"] == 2.47
+
+
+def test_llm_bigha_guess_is_dropped():
+    class GuessingLLM:
+        is_fake = False
+
+        def complete_json(self, prompt):
+            return {"state": "Uttar Pradesh", "land_acres": 3.1}  # an LLM's own bigha guess
+
+    p = profile_mod.extract_profile("UP ka kisan, 5 bigha zameen", llm=GuessingLLM())
+    assert "land_acres" not in p
+
+
+def test_unconverted_bigha_leaves_land_scheme_maybe():
+    scheme = {"id": 1, "slug": "s", "name": "Small farmer", "criteria": {"land_acres": {"max": 5}}}
+    v = evaluate(profile_mod.extract_profile("UP ka kisan, 5 bigha"), [scheme])[0]
+    assert v.verdict == "maybe" and "land_acres" in v.missing
