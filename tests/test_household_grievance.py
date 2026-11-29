@@ -78,3 +78,22 @@ def test_money_rule_is_conservative():
     assert countable_amount({"benefit_amount": 6000, "tags": {"benefitTypes": ["In Kind"]}}, ok) == 0
     assert countable_amount({"benefit_amount": 6000, "tags": {"closeDate": ["2020-01-01"]}}, ok) == 0
     assert countable_amount({"benefit_amount": 6000}, V(verdict="maybe", reasons=["a", "b"])) == 0
+
+
+def test_batch_criteria_keeps_not_expressible():
+    from ingest.criteria import extract_criteria_batch
+
+    class LLM:
+        is_fake = False
+
+        def complete_json(self, prompt):
+            return {"1": {"age": {"min": 17}, "occupation": ["student"], "benefit_amount": 12000,
+                          "not_expressible": ["from a North-Eastern state"]}}
+
+    out = extract_criteria_batch([{"slug": "ner", "state": "ALL", "eligibility": "Students from the NE region."}], llm=LLM())
+    assert out["ner"]["_not_expressible"] == ["from a North-Eastern state"] and out["ner"]["_benefit_amount"] == 12000
+
+    from types import SimpleNamespace as V
+    from backend.features.household import countable_amount
+    s = {"benefit_amount": 12000, "criteria": {"_not_expressible": ["from a North-Eastern state"]}}
+    assert countable_amount(s, V(verdict="eligible", reasons=["a", "b"])) == 0

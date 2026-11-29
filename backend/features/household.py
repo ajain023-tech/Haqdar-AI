@@ -25,7 +25,8 @@ def countable_amount(scheme: Dict[str, Any], verdict: Any) -> int:
     """Rupees this scheme adds to a "you may get ₹X/year" total, or 0.
 
     Conservative on purpose: eligible on >= MIN_MATCHED checked conditions (a scheme whose only rule is an
-    age range is "eligible" for nearly everyone), a cash benefit, at most MONEY_CAP, and still open.
+    age range is "eligible" for nearly everyone), a cash benefit, at most MONEY_CAP, still open, and no
+    extra conditions the engine cannot check.
     """
     amt = scheme.get("benefit_amount")
     if not amt or getattr(verdict, "verdict", None) != "eligible" or len(getattr(verdict, "reasons", [])) < MIN_MATCHED:
@@ -35,6 +36,8 @@ def countable_amount(scheme: Dict[str, Any], verdict: Any) -> int:
         return 0
     if int(amt) > MONEY_CAP or closing(scheme).get("closed"):
         return 0
+    if (scheme.get("criteria") or {}).get("_not_expressible") and not getattr(verdict, "trusted", False):
+        return 0   # conditions we can't check (e.g. "from a North-Eastern state"): not a confident rupee
     return int(amt)
 
 
