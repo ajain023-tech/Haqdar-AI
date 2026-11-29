@@ -186,7 +186,7 @@ def split_documents(text: str) -> List[str]:
     items = [p.strip() for p in re.split(splitter, text) if p and p.strip()]
     out = []
     for it in items:
-        label = re.split(r"[:\-–(]", it, 1)[0].strip(" .")
+        label = re.split(r"[:\-–(]", it, maxsplit=1)[0].strip(" .")
         if 2 < len(label) <= 80 and label not in out and not label.lower().startswith(("at phase", "for ")):
             out.append(label)
     return out[:20]

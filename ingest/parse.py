@@ -127,7 +127,7 @@ def document_list(doc_json: Dict[str, Any], lang: str = "en") -> List[str]:
     d = ((doc_json or {}).get("data") or {}).get(lang) or {}
     items = []
     for it in _slate_items(d.get("documents_required") or []):
-        label = re.split(r"\s[-–]\s|:", it, 1)[0].strip()
+        label = re.split(r"\s[-–]\s|:", it, maxsplit=1)[0].strip()
         if 2 < len(label) <= 90 and label.lower() not in {i.lower() for i in items}:
             items.append(label)
     return items[:25]
