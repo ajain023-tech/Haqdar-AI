@@ -62,8 +62,17 @@ def test_search_and_updates(client):
 
 def test_admin_requires_token(client):
     assert client.post("/admin/ingest", json={"source": "hf"}).status_code == 401
-    assert client.post("/admin/ingest", json={"source": "scraper"},
-                       headers={"X-Admin-Token": "test-admin"}).status_code == 501
+
+
+def test_admin_ingest_runs_scraper_refresh(client, monkeypatch):
+    import ingest.refresh
+    calls = []
+    monkeypatch.setattr(ingest.refresh, "run", lambda slugs=None: calls.append(slugs) or {"added": 0})
+    r = client.post("/admin/ingest", json={"source": "scraper", "slugs": ["pm-kisan"]},
+                    headers={"X-Admin-Token": "test-admin"})
+    assert r.status_code == 202 and calls == [["pm-kisan"]]
+    status = client.get("/admin/ingest", headers={"X-Admin-Token": "test-admin"}).json()
+    assert status["last"]["ok"] is True
 
 
 def test_voice_without_provider_uses_transcript(client):
@@ -88,3 +97,21 @@ def test_rate_limit(store):
     c = TestClient(mini)
     codes = [c.post("/search").status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+def test_voice_modes(client, monkeypatch):
+    import backend.api.main as m
+
+    class FakeSpeech:
+        def transcribe(self, audio, filename, content_type):
+            return "PM Kisan kya hai", "hi-IN"
+
+        def synthesize(self, text, lang):
+            return "data:audio/wav;base64,AAA"
+
+    monkeypatch.setattr(m, "get_speech", lambda: FakeSpeech())
+    r = client.post("/voice", files={"audio": ("a.webm", b"xx", "audio/webm")}, data={"transcribe_only": "true"})
+    assert r.json() == {"transcript": "PM Kisan kya hai", "detected_language": "hi-IN"}
+    r = client.post("/voice", files={"audio": ("a.webm", b"", "audio/webm")},
+                    data={"transcript": "namaste", "speak_only": "true"})
+    assert r.json()["audio_url"].startswith("data:audio/wav")

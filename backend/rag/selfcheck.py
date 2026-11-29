@@ -10,7 +10,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
-from backend.providers.llm import LLM, get_llm
+from backend.providers.llm import LLM, get_fast_llm
 from backend.rag.answer import is_refusal
 from backend.rag.store import Hit, tokenize
 
@@ -87,7 +87,7 @@ def _llm_judge(llm: LLM, claims: List[str], hits: List[Hit]) -> Optional[List[bo
 
 
 def check(answer_text: str, hits: List[Hit], llm: Optional[LLM] = None) -> SelfCheckResult:
-    llm = llm or get_llm()
+    llm = llm or get_fast_llm()
     if is_refusal(answer_text):
         return SelfCheckResult(ok=True, faithfulness=1.0)
     claims = split_claims(answer_text)
@@ -124,5 +124,7 @@ def strip_unsupported(answer_text: str, result: SelfCheckResult) -> str:
     out = answer_text
     for c in result.unsupported:
         out = out.replace(c.claim, "")
-    out = re.sub(r"\n\s*[-*•]\s*\n", "\n", out)
+    out = re.sub(r"^[ \t]*[-*•][ \t]*$\n?", "", out, flags=re.M)        # bullets left empty
+    out = re.sub(r"([-*•])[ \t]+(?=[-*•][ \t])", "", out)               # "*  * text" -> "* text"
+    out = re.sub(r"^[ \t]*[-*•][ \t]*(?=[-*•])", "", out, flags=re.M)
     return re.sub(r"[ \t]{2,}", " ", out).strip()

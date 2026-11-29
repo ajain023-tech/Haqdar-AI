@@ -21,14 +21,14 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional
 
-from backend.agent.router import NAME_GENERIC, Route, SchemeIndex, named_phrase, route
+from backend.agent.router import FIND_CUES, NAME_GENERIC, Route, SchemeIndex, named_phrase, route
 from backend.core.cache import Cache, cache_key, get_cache
 from backend.core.config import Settings, get_settings
 from backend.core.lang import detect_lang
 from backend.core.tracing import Trace
 from backend.core.usage import record_query
 from backend.providers.embeddings import Embedder, get_embedder
-from backend.providers.llm import LLM, get_llm
+from backend.providers.llm import LLM, FakeLLM, get_fast_llm, get_llm
 from backend.providers.reranker import Reranker, get_reranker
 from backend.rag import answer as answer_mod
 from backend.rag import selfcheck
@@ -39,6 +39,7 @@ from backend.rules import evaluate, extract_profile, pick_followup
 from backend.rules.engine import Verdict
 
 MAX_CARDS = 6
+RETRY_BELOW = 0.5            # self-check faithfulness below which we re-retrieve and rewrite once
 NAMED_MATCH_SHARE = 0.6      # share of a named scheme's distinctive words a hit's name must contain
 
 
@@ -49,6 +50,7 @@ class AgentConfig:
     use_selfcheck: bool = True
     use_cache: bool = True
     top_k: int = 5
+    generate: bool = True        # False = retrieval only (cheap eval of recall@5)
 
 
 class Agent:
@@ -61,6 +63,7 @@ class Agent:
         self.cfg = config or AgentConfig()
         self.store = store or get_store()
         self.llm = llm or get_llm()
+        self.fast_llm = llm or get_fast_llm()
         self.embedder = embedder or get_embedder()
         self.reranker = reranker or get_reranker()
         self.cache = cache or get_cache()
@@ -96,31 +99,41 @@ class Agent:
             history: List[Dict[str, Any]] = sess.get("history") or []
             pending = prev_profile.pop("_pending_followup", None)
             asked = prev_profile.pop("_asked", [])
+            prev_lang = prev_profile.pop("_lang", None)
+        # A short reply to our follow-up ("haan", "45", "नहीं") continues the previous question:
+        # keep its language and search with it, while the reply only fills in the profile.
+        reply_to_followup = bool(pending) and len(message.split()) <= 4
+        last_question = next((h["text"] for h in reversed(history) if h.get("role") == "user"), None)
+        ask = f"{last_question} ({message})" if reply_to_followup and last_question else message
 
         # DETECT_LANG + EXTRACT_PROFILE
-        lang = lang if lang in ("en", "hi", "hinglish") else detect_lang(message)
+        lang = lang if lang in ("en", "hi", "hinglish") else (
+            prev_lang if reply_to_followup and prev_lang else detect_lang(message))
         with trace.span("extract_profile", input={"lang": lang}) as sp:
-            prof = extract_profile(message, prev_profile, llm=self.llm)
+            # Only spend an LLM call on the profile when the user is describing themselves.
+            describes_self = bool(pending) or bool(FIND_CUES.search(message))
+            prof = extract_profile(message, prev_profile, llm=self.fast_llm if describes_self else FakeLLM(),
+                                   pending=pending)
             if profile:
                 prof.update({k: v for k, v in profile.items() if v is not None})
             sp["output"] = prof
 
         # ROUTE
         with trace.span("route") as sp:
-            r = route(message, self.index, has_pending_followup=bool(pending), llm=self.llm)
+            r = route(ask, self.index, has_pending_followup=bool(pending), llm=self.fast_llm)
             sp["output"] = {"intent": r.intent, "scheme_ids": r.scheme_ids, "named": r.named}
 
         yield {"type": "meta", "session_id": session_id, "lang": lang, "intent": r.intent, "profile": prof,
                "trace_id": trace.id}
 
         # CACHE
-        ckey = cache_key(message, lang, f"{self.cfg.mode}:{self.cfg.use_rules}:{self.cfg.use_selfcheck}", prof)
+        ckey = cache_key(ask, lang, f"{self.cfg.mode}:{self.cfg.use_rules}:{self.cfg.use_selfcheck}", prof)
         if self.cfg.use_cache:
             cached = self.cache.get(ckey)
             if cached:
                 cached = dict(cached, session_id=session_id, cached=True, trace_id=trace.id)
                 yield {"type": "token", "text": cached["answer"]["text"]}
-                self._save(session_id, prof, history, message, cached, asked)
+                self._save(session_id, prof, history, ask, cached, asked, lang)
                 trace.end({"cached": True})
                 yield {"type": "final", **cached}
                 return
@@ -129,10 +142,10 @@ class Agent:
         verdicts: List[Verdict] = []
         follow_up = None
         filters = Filters(state=prof.get("state"))
-        query = message
+        query = ask
         if r.intent == "find_schemes" and self.cfg.use_rules:
             with trace.span("rules") as sp:
-                verdicts = evaluate(prof, self.store.list_schemes(state=prof.get("state")))
+                verdicts = evaluate(prof, self.store.list_schemes(state=prof.get("state")), lang)
                 follow_up = pick_followup(verdicts, lang, asked)
                 # Rules only *exclude*: retrieval searches every scheme not ruled out, and the
                 # eligible/maybe ordering decides the cards. (Cutting to a top-N here drops the right
@@ -148,7 +161,7 @@ class Agent:
 
         # REWRITE (hi / hinglish -> English search query) + RETRIEVE
         with trace.span("rewrite_query") as sp:
-            alt = rewrite_query(message, lang, llm=self.llm)
+            alt = rewrite_query(ask, lang, llm=self.fast_llm)
             sp["output"] = alt
         with trace.span("retrieve", input={"query": query, "alt_query": alt, "mode": self.cfg.mode}) as sp:
             res = self._retrieve(query, filters, alt)
@@ -164,12 +177,14 @@ class Agent:
         # GENERATE (streamed)
         verdict_dicts = [v.to_dict() for v in verdicts if v.verdict != "no"][:8]
         with trace.span("generate") as sp:
-            if refuse_named:
+            if not self.cfg.generate:
+                pieces = [""]
+            elif refuse_named:
                 pieces = [answer_mod.REFUSAL.get(lang, answer_mod.REFUSAL["en"])]
                 yield {"type": "token", "text": pieces[0]}
             else:
                 pieces = []
-                for piece in answer_mod.stream_generate(message, res.hits, lang, res.top_score, threshold,
+                for piece in answer_mod.stream_generate(ask, res.hits, lang, res.top_score, threshold,
                                                         verdict_dicts, prof, llm=self.llm):
                     pieces.append(piece)
                     yield {"type": "token", "text": piece}
@@ -178,32 +193,38 @@ class Agent:
 
         # SELF_CHECK (+ one re-retrieval)
         check = None
-        if self.cfg.use_selfcheck and not ans.refused:
+        if self.cfg.use_selfcheck and self.cfg.generate and not ans.refused:
             with trace.span("self_check") as sp:
                 streamed = ans.text
-                check = selfcheck.check(ans.text, res.hits, llm=self.llm)
-                if not check.ok:
+                check = selfcheck.check(ans.text, res.hits, llm=self.fast_llm)
+                # Mostly unsupported -> re-retrieve and rewrite once. A few bad claims -> just drop them
+                # (a full retry costs 3 more LLM calls, which the free tier can't afford per question).
+                if not check.ok and check.faithfulness < RETRY_BELOW:
                     extra = " ".join(c.claim for c in check.unsupported)[:300]
                     res2 = self._retrieve(f"{query} {extra}", filters, alt)
-                    ans2 = answer_mod.generate(message, res2.hits, lang, res2.top_score, threshold,
+                    ans2 = answer_mod.generate(ask, res2.hits, lang, res2.top_score, threshold,
                                                verdict_dicts, prof, llm=self.llm)
-                    check2 = selfcheck.check(ans2.text, res2.hits, llm=self.llm)
+                    check2 = selfcheck.check(ans2.text, res2.hits, llm=self.fast_llm)
                     if check2.faithfulness >= check.faithfulness:
                         ans, check, res = ans2, check2, res2
-                    if not check.ok:
-                        cleaned = selfcheck.strip_unsupported(ans.text, check)
-                        if len(selfcheck.split_claims(cleaned)) == 0:
-                            ans = answer_mod.Answer(answer_mod.REFUSAL.get(lang, answer_mod.REFUSAL["en"]),
-                                                    lang, [], refused=True)
-                        else:
-                            ans = answer_mod.finalize(cleaned, res.hits, lang)
+                if not check.ok:
+                    cleaned = selfcheck.strip_unsupported(ans.text, check)
+                    if len(selfcheck.split_claims(cleaned)) == 0:
+                        ans = answer_mod.Answer(answer_mod.REFUSAL.get(lang, answer_mod.REFUSAL["en"]),
+                                                lang, [], refused=True)
+                    else:
+                        ans = answer_mod.finalize(cleaned, res.hits, lang)
                 if ans.text != streamed:
                     yield {"type": "revise", "text": ans.text}
                 sp["output"] = {"ok": check.ok, "faithfulness": check.faithfulness}
 
         # CARDS
         self.last_hits = res.hits  # chunks the final answer was generated from (eval judges against these)
-        cards = self._cards(verdicts, ans, prof)
+        cards = self._cards(verdicts, ans, prof, res.hits)
+        if follow_up and cards:
+            # Ask about what matters for the schemes on screen first; fall back to the whole list.
+            shown = {c["slug"] for c in cards}
+            follow_up = pick_followup([v for v in verdicts if v.slug in shown], lang, asked) or follow_up
         timings = dict(trace.timings_ms)
         timings.update({f"retrieve_{k}": round(v, 1) for k, v in res.timings_ms.items()})
         timings["total"] = round((time.perf_counter() - t_start) * 1000, 1)
@@ -220,9 +241,9 @@ class Agent:
         if self.cfg.use_cache:
             self.cache.set(ckey, {k: v for k, v in payload.items() if k not in ("session_id", "trace_id")},
                            ttl=self.settings.cache_ttl_seconds)
-        self._save(session_id, prof, history, message, payload, asked)
-        trace.end({"answer": ans.text[:500], "refused": ans.refused})
+        self._save(session_id, prof, history, ask, payload, asked, lang)
         yield {"type": "final", **payload}
+        trace.end({"answer": ans.text[:500], "refused": ans.refused})  # after the answer is out
 
     # ------------------------------------------------------------------ helpers
     def _retrieve(self, query: str, filters: Filters, alt_query: Optional[str] = None) -> RetrievalResult:
@@ -245,40 +266,59 @@ class Agent:
                     return True
         return False
 
-    def _cards(self, verdicts: List[Verdict], ans: answer_mod.Answer, prof: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def _cards(self, verdicts: List[Verdict], ans: answer_mod.Answer, prof: Dict[str, Any],
+               hits: Optional[list] = None) -> List[Dict[str, Any]]:
+        """Cards in the order that matters to this question: cited schemes, then other retrieved ones,
+        then remaining eligible/maybe schemes from the rule engine. Ruled-out schemes and duplicate
+        names (the same scheme listed under several slugs) are skipped."""
         if ans.refused and not verdicts:
             return []
-        by_id: Dict[int, Optional[Verdict]] = {}
-        for v in verdicts:
-            if v.verdict != "no" and len(by_id) < MAX_CARDS:
-                by_id[v.scheme_id] = v
+        by_verdict = {v.scheme_id: v for v in verdicts}
+        order: List[int] = []
         cited_slugs = [c["slug"] if isinstance(c, dict) else c.slug for c in ans.citations]
         for slug in cited_slugs:
             s = self.store.get_scheme(slug)
-            if s and s["id"] not in by_id and len(by_id) < MAX_CARDS:
-                by_id[s["id"]] = None
-        schemes = {s["id"]: s for s in self.store.get_schemes(list(by_id))}
-        cards = []
-        for sid, v in by_id.items():
+            if s:
+                order.append(s["id"])
+        order += [h.scheme_id for h in (hits or [])]
+        order += [v.scheme_id for v in verdicts if v.verdict == "eligible"]
+        order += [v.scheme_id for v in verdicts if v.verdict == "maybe" and v.missing]
+        seen_ids, seen_names, picked = set(), set(), []
+        schemes = {s["id"]: s for s in self.store.get_schemes(list(dict.fromkeys(order)))}
+        for sid in order:
             s = schemes.get(sid)
-            if not s:
+            v = by_verdict.get(sid)
+            if not s or sid in seen_ids or (v and v.verdict == "no"):
                 continue
+            key = " ".join(s["name"].lower().split())
+            if key in seen_names:
+                continue
+            seen_ids.add(sid)
+            seen_names.add(key)
+            picked.append((sid, v))
+            if len(picked) >= MAX_CARDS:
+                break
+        cards = []
+        for sid, v in picked:
+            s = schemes[sid]
             if v is None and prof:
-                v = evaluate(prof, [s])[0]
+                v = evaluate(prof, [s], ans.lang)[0]
             cards.append({
                 "slug": s["slug"], "name": s["name"], "name_hi": s.get("name_hi"), "state": s.get("state"),
                 "category": s.get("category"),
                 "verdict": v.verdict if v else None, "reasons": v.reasons if v else [],
-                "missing": v.missing if v else [],
+                "missing": v.missing if v else [], "also_check": v.also_check if v else [],
                 "benefits": (s.get("benefits") or "")[:400], "documents_required": s.get("documents_required") or [],
                 "source_url": s.get("source_url"), "last_checked": s.get("last_checked"),
-                "verification": s.get("verification"),
+                "verification": s.get("verification"), "benefit_amount": s.get("benefit_amount"),
+                "apply_mode": (s.get("tags") or {}).get("applicationMode") or [],
             })
         return cards
 
     def _save(self, session_id: str, prof: Dict[str, Any], history: List[Dict[str, Any]], message: str,
-              payload: Dict[str, Any], asked: List[str]) -> None:
+              payload: Dict[str, Any], asked: List[str], lang: str = "en") -> None:
         stored = dict(prof)
+        stored["_lang"] = lang
         fu = payload.get("follow_up")
         if fu:
             stored["_pending_followup"] = fu["field"]

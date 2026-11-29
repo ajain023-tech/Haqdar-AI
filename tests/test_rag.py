@@ -120,3 +120,72 @@ def test_glossary_rewrite():
     from backend.rag.query import glossary_rewrite, rewrite_query
     assert "widow" in glossary_rewrite("विधवा पेंशन कितनी है?") and "pension" in glossary_rewrite("विधवा पेंशन")
     assert rewrite_query("What is PM Kisan?", "en") is None
+
+
+def test_rate_limited_answer_falls_back_to_quoting_sources():
+    from backend.providers.llm import LLM, RateLimited
+    from backend.rag.answer import stream_generate
+
+    class Limited(LLM):
+        def complete(self, *a, **k):
+            raise RateLimited("quota")
+
+        def stream(self, *a, **k):
+            raise RateLimited("quota")
+            yield ""  # pragma: no cover
+
+    hits = [_hit(1, text="Farmers get Rs 6000 per year in three instalments.")]
+    assert "[1]" in generate("How much do farmers get?", hits, "en", 1.0, 0.1, llm=Limited()).text
+    assert "[1]" in "".join(stream_generate("How much do farmers get?", hits, "en", 1.0, 0.1, llm=Limited()))
+
+
+def test_fallback_llm_moves_to_next_model():
+    from backend.providers.llm import LLM, FallbackLLM, RateLimited
+
+    class Limited(LLM):
+        def complete(self, *a, **k):
+            raise RateLimited("quota")
+
+    class Ok(LLM):
+        def complete(self, *a, **k):
+            return "fine"
+
+    assert FallbackLLM([Limited(), Ok()]).complete("hi") == "fine"
+
+
+def test_search_works_without_embeddings():
+    from backend.providers.embeddings import EmbeddingQuotaExceeded, HashEmbedder
+    from backend.rag.indexer import index_scheme
+    from backend.rag.store import MemoryStore
+
+    class OutOfQuota(HashEmbedder):
+        def embed_documents(self, texts):
+            raise EmbeddingQuotaExceeded("daily cap")
+
+        def embed_query(self, text):
+            raise EmbeddingQuotaExceeded("daily cap")
+
+    store = MemoryStore()
+    index_scheme({"slug": "pmuy", "name": "Pradhan Mantri Ujjwala Yojana"},
+                 {"en": {"details": "Free LPG connection for women from poor households."}},
+                 store=store, embedder=OutOfQuota())
+    assert len(store.chunks_without_embeddings()) == 1          # text saved, vector pending
+    res = retrieve("LPG connection for women", mode="hybrid", store=store, embedder=OutOfQuota())
+    assert res.hits and res.hits[0].slug == "pmuy"               # keyword search still answers
+    store.set_embeddings([(c["id"], HashEmbedder().embed_query(c["text"])) for c in store.chunks_without_embeddings()])
+    assert store.chunks_without_embeddings() == []
+
+
+def test_strip_unsupported_leaves_no_empty_bullets():
+    hits = [_hit(1, text="Widows get Rs 1000 per month.")]
+    text = "* You are eligible for every scheme in India [1].\n* Widows get Rs 1000 per month [1]."
+    res = check(text, hits)
+    cleaned = strip_unsupported(text, res)
+    assert cleaned == "* Widows get Rs 1000 per month [1]."
+
+
+def test_named_scheme_question_sees_every_section(store):
+    from backend.rag.store import Filters
+    sid = store.by_slug["ignwps"]
+    res = retrieve("pension kitni milti hai", mode="rerank", store=store, filters=Filters(scheme_ids=[sid]))
+    assert {h.section for h in res.hits} >= {"benefits", "eligibility", "details"}

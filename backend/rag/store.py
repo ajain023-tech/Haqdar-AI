@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import threading
 import uuid
@@ -24,7 +25,7 @@ _TOKEN = re.compile(r"[\wऀ-ॿ]+", re.UNICODE)
 
 SCHEME_FIELDS = ["slug", "name", "name_hi", "ministry", "state", "category", "benefits", "benefits_hi",
                  "documents_required", "criteria", "verification", "status", "source_url", "pdf_url",
-                 "content_hash"]
+                 "content_hash", "tags", "benefit_amount"]
 
 
 def tokenize(text: str) -> List[str]:
@@ -80,6 +81,17 @@ class Store:
     def mark_inactive(self, slugs: Iterable[str]) -> int:
         raise NotImplementedError
 
+    def set_verification(self, slug: str, value: str) -> bool:
+        """verified | auto | stale. Returns False if the slug is unknown."""
+        raise NotImplementedError
+
+    def set_criteria(self, slug: str, criteria: Dict[str, Any]) -> bool:
+        """Replace criteria without touching content_hash (hand corrections, conflict flags)."""
+        raise NotImplementedError
+
+    def set_benefit_amount(self, slug: str, amount: Optional[int]) -> bool:
+        raise NotImplementedError
+
     # --- chunks ---
     def replace_chunks(self, scheme_id: int, chunks: List[Chunk], embeddings: List[List[float]]) -> int:
         raise NotImplementedError
@@ -88,6 +100,17 @@ class Store:
         raise NotImplementedError
 
     def keyword_search(self, query: str, k: int, filters: Filters) -> List[Hit]:
+        raise NotImplementedError
+
+    def chunks_without_embeddings(self, limit: int = 100) -> List[Dict[str, Any]]:
+        """[{"id", "text"}] of chunks saved while embeddings were out of quota."""
+        raise NotImplementedError
+
+    def scheme_chunks(self, scheme_ids: Sequence[int], limit: int = 40) -> List[Hit]:
+        """Every chunk of a few named schemes (score 0), for "tell me about scheme X" questions."""
+        raise NotImplementedError
+
+    def set_embeddings(self, pairs: List[Tuple[int, List[float]]]) -> int:
         raise NotImplementedError
 
     # --- sessions, change log ---
@@ -185,6 +208,27 @@ class MemoryStore(Store):
                 n += 1
         return n
 
+    def set_verification(self, slug, value):
+        sid = self.by_slug.get(slug)
+        if not sid:
+            return False
+        self.schemes[sid]["verification"] = value
+        return True
+
+    def set_criteria(self, slug, criteria):
+        sid = self.by_slug.get(slug)
+        if not sid:
+            return False
+        self.schemes[sid]["criteria"] = dict(criteria)
+        return True
+
+    def set_benefit_amount(self, slug, amount):
+        sid = self.by_slug.get(slug)
+        if not sid:
+            return False
+        self.schemes[sid]["benefit_amount"] = amount
+        return True
+
     # chunks
     def replace_chunks(self, scheme_id, chunks, embeddings):
         with self._lock:
@@ -258,6 +302,20 @@ class MemoryStore(Store):
         scored.sort(key=lambda x: x[0], reverse=True)
         return [self._hit(c, s) for s, c in scored[:k]]
 
+    def chunks_without_embeddings(self, limit=100):
+        return [{"id": c["id"], "text": c["text"]} for c in self.chunks.values() if c["embedding"] is None][:limit]
+
+    def scheme_chunks(self, scheme_ids, limit=40):
+        ids = set(scheme_ids)
+        return [self._hit(c, 0.0) for c in self.chunks.values()
+                if c["scheme_id"] in ids and self.schemes[c["scheme_id"]]["status"] == "active"][:limit]
+
+    def set_embeddings(self, pairs):
+        for cid, emb in pairs:
+            if cid in self.chunks:
+                self.chunks[cid]["embedding"] = emb
+        return len(pairs)
+
     # sessions / change log
     def get_session(self, session_id):
         s = self.sessions.get(session_id)
@@ -280,7 +338,10 @@ class MemoryStore(Store):
 # ---------------------------------------------------------------------------------------------
 
 class PgStore(Store):
-    def __init__(self, dsn: str, min_size: int = 1, max_size: int = 5) -> None:
+    # Vector column per embedding provider: "embedding" vector(768) = Gemini, "embedding_e5" halfvec(384) = e5.
+    VECTOR_COLUMNS = {"embedding": "vector", "embedding_e5": "halfvec"}
+
+    def __init__(self, dsn: str, min_size: int = 1, max_size: int = 5, column: str = "embedding") -> None:
         from psycopg.rows import dict_row
         from psycopg_pool import ConnectionPool
         from pgvector.psycopg import register_vector
@@ -288,6 +349,9 @@ class PgStore(Store):
         def _configure(conn):
             register_vector(conn)
 
+        if column not in self.VECTOR_COLUMNS:
+            raise ValueError(f"unknown embedding column {column!r}")
+        self.col, self.vtype = column, self.VECTOR_COLUMNS[column]
         self.pool = ConnectionPool(dsn, min_size=min_size, max_size=max_size, kwargs={"row_factory": dict_row},
                                    configure=_configure, open=True)
 
@@ -314,11 +378,13 @@ class PgStore(Store):
         return out
 
     def upsert_scheme(self, scheme, raw_text=""):
+        self.__dict__.pop("_list_cache", None)  # writes invalidate the cached scheme list
         from psycopg.types.json import Jsonb
         vals = {f: scheme.get(f) for f in SCHEME_FIELDS}
         vals["state"] = vals["state"] or "ALL"
         vals["documents_required"] = vals["documents_required"] or []
         vals["criteria"] = Jsonb(vals["criteria"] or {})
+        vals["tags"] = Jsonb(vals["tags"] or {})
         vals["verification"] = vals["verification"] or "auto"
         vals["status"] = vals["status"] or "active"
         with self.pool.connection() as conn:
@@ -354,7 +420,20 @@ class PgStore(Store):
         by_id = {r["id"]: self._row(r) for r in rows}
         return [by_id[i] for i in ids if i in by_id]
 
+    LIST_TTL = 120.0  # seconds; the scheme list changes once a day
+
     def list_schemes(self, state=None, status="active"):
+        import time
+        key = (state, status)
+        cache = self.__dict__.setdefault("_list_cache", {})
+        hit = cache.get(key)
+        if hit and time.time() - hit[0] < self.LIST_TTL:
+            return [dict(r) for r in hit[1]]
+        rows = self._list_schemes(state, status)
+        cache[key] = (time.time(), rows)
+        return [dict(r) for r in rows]
+
+    def _list_schemes(self, state=None, status="active"):
         sql, args = "SELECT * FROM schemes WHERE status = %s", [status]
         if state:
             sql += " AND state IN ('ALL', %s)"
@@ -363,6 +442,7 @@ class PgStore(Store):
             return [self._row(r) for r in conn.execute(sql, args).fetchall()]
 
     def mark_inactive(self, slugs):
+        self.__dict__.pop("_list_cache", None)  # writes invalidate the cached scheme list
         slugs = list(slugs)
         if not slugs:
             return 0
@@ -371,6 +451,26 @@ class PgStore(Store):
                                "WHERE slug = ANY(%s) AND status <> 'inactive'", (slugs,))
             return cur.rowcount
 
+    def set_verification(self, slug, value):
+        self.__dict__.pop("_list_cache", None)  # writes invalidate the cached scheme list
+        with self.pool.connection() as conn:
+            cur = conn.execute("UPDATE schemes SET verification = %s WHERE slug = %s", (value, slug))
+            return cur.rowcount > 0
+
+    def set_criteria(self, slug, criteria):
+        self.__dict__.pop("_list_cache", None)  # writes invalidate the cached scheme list
+        from psycopg.types.json import Jsonb
+        with self.pool.connection() as conn:
+            cur = conn.execute("UPDATE schemes SET criteria = %s, updated_at = now() WHERE slug = %s",
+                               (Jsonb(criteria), slug))
+            return cur.rowcount > 0
+
+    def set_benefit_amount(self, slug, amount):
+        self.__dict__.pop("_list_cache", None)
+        with self.pool.connection() as conn:
+            cur = conn.execute("UPDATE schemes SET benefit_amount = %s WHERE slug = %s", (amount, slug))
+            return cur.rowcount > 0
+
     def replace_chunks(self, scheme_id, chunks, embeddings):
         import numpy as np
         with self.pool.connection() as conn:
@@ -378,9 +478,10 @@ class PgStore(Store):
                 conn.execute("DELETE FROM chunks WHERE scheme_id = %s", (scheme_id,))
                 with conn.cursor() as cur:
                     cur.executemany(
-                        "INSERT INTO chunks (scheme_id, lang, section, page, text, embedding) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)",
-                        [(scheme_id, c.lang, c.section, c.page, c.text, np.array(e, dtype=np.float32))
+                        f"INSERT INTO chunks (scheme_id, lang, section, page, text, {self.col}) "
+                        f"VALUES (%s, %s, %s, %s, %s, %s::vector::{self.vtype})",
+                        [(scheme_id, c.lang, c.section, c.page, c.text,
+                          np.array(e, dtype=np.float32) if e is not None else None)
                          for c, e in zip(chunks, embeddings)])
         return len(chunks)
 
@@ -411,7 +512,7 @@ class PgStore(Store):
             out.append(Hit(chunk_id=r["chunk_id"], scheme_id=r["scheme_id"], slug=r["slug"], name=r["name"],
                            section=r["section"], lang=r["lang"], text=r["text"], source_url=r["source_url"],
                            last_checked=r["last_checked"], verification=r["verification"],
-                           score=float(r["score"])))
+                           score=float(r["score"] or 0.0)))
         return out
 
     def vector_search(self, qvec, k, filters):
@@ -420,8 +521,10 @@ class PgStore(Store):
         args: List[Any] = [q]
         where = self._where(filters, args)
         args += [q, k]
-        sql = (f"{self._SELECT}, 1 - (c.embedding <=> %s) AS score FROM chunks c JOIN schemes s "
-               f"ON s.id = c.scheme_id WHERE {where} ORDER BY c.embedding <=> %s LIMIT %s")
+        col, cast = f"c.{self.col}", f"%s::vector::{self.vtype}"
+        sql = (f"{self._SELECT}, 1 - ({col} <=> {cast}) AS score FROM chunks c JOIN schemes s "
+               f"ON s.id = c.scheme_id WHERE {col} IS NOT NULL AND {where} "
+               f"ORDER BY {col} <=> {cast} LIMIT %s")
         with self.pool.connection() as conn:
             # Pre-filtered HNSW: let the index scan further so filters don't starve the result.
             conn.execute("SET hnsw.ef_search = 100")
@@ -441,6 +544,29 @@ class PgStore(Store):
                f"ORDER BY score DESC LIMIT %s")
         with self.pool.connection() as conn:
             return self._hits(conn.execute(sql, args).fetchall())
+
+    def scheme_chunks(self, scheme_ids, limit=40):
+        ids = list(scheme_ids)
+        if not ids:
+            return []
+        sql = (f"{self._SELECT}, 0.0 AS score FROM chunks c JOIN schemes s ON s.id = c.scheme_id "
+               f"WHERE c.scheme_id = ANY(%s) AND s.status = 'active' ORDER BY c.id LIMIT %s")
+        with self.pool.connection() as conn:
+            return self._hits(conn.execute(sql, (ids, limit)).fetchall())
+
+    def chunks_without_embeddings(self, limit=100):
+        with self.pool.connection() as conn:
+            rows = conn.execute(f"SELECT id, text FROM chunks WHERE {self.col} IS NULL ORDER BY id LIMIT %s",
+                                (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_embeddings(self, pairs):
+        import numpy as np
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(f"UPDATE chunks SET {self.col} = %s::vector::{self.vtype} WHERE id = %s",
+                                [(np.array(e, dtype=np.float32), cid) for cid, e in pairs])
+        return len(pairs)
 
     def get_session(self, session_id):
         with self.pool.connection() as conn:
@@ -474,8 +600,11 @@ def get_store() -> Store:
     global _store
     if _store is None:
         from backend.core.config import get_settings
-        dsn = get_settings().database_url
-        _store = PgStore(dsn) if dsn else MemoryStore()
+        s = get_settings()
+        dsn = s.database_url
+        # Serverless instances (Vercel) each hold their own pool: keep it small.
+        size = int(os.environ.get("DB_POOL_MAX", "5"))
+        _store = PgStore(dsn, max_size=size, column=s.embed_column) if dsn else MemoryStore()
     return _store
 
 

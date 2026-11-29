@@ -2,13 +2,18 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import List
+from urllib.parse import quote
 
 
 def _env(name: str, default: str = "") -> str:
-    return os.environ.get(name, default).strip()
+    v = os.environ.get(name, default).strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        v = v[1:-1].strip()  # tolerate KEY="value" and KEY='value'
+    return v
 
 
 def _load_dotenv(path: str = ".env") -> None:
@@ -24,17 +29,41 @@ def _load_dotenv(path: str = ".env") -> None:
             os.environ.setdefault(k.strip(), v.split(" #", 1)[0].strip())
 
 
+_DSN = re.compile(r"^(postgres(?:ql)?://)([^:/@]+):(.*)@([^@/]+)(/.*)?$", re.S)
+
+
+def normalize_dsn(dsn: str) -> str:
+    """Percent-encode the password in a Postgres URL, so passwords with @ # / ? : % work as pasted.
+
+    Splits at the LAST "@" (hosts never contain one). Already-encoded passwords are left alone.
+    """
+    m = _DSN.match(dsn or "")
+    if not m:
+        return dsn
+    scheme, user, password, host, rest = m.groups()
+    if re.search(r"%[0-9A-Fa-f]{2}", password):
+        return dsn
+    return f"{scheme}{user}:{quote(password, safe='')}@{host}{rest or ''}"
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = ""
     redis_url: str = ""
+    upstash_rest_url: str = ""
+    upstash_rest_token: str = ""
 
     gemini_api_key: str = ""
     llm_provider: str = "gemini"
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
+    llm_fast_model: str = "gemini-3.5-flash-lite"
+    llm_fallback_model: str = "gemini-3.1-flash-lite"
     embed_provider: str = "gemini"
     embed_model: str = "gemini-embedding-001"
     embed_dim: int = 768
+    embed_url: str = ""          # e5 query service (embed_space/), e.g. https://<user>-haqdar-models.hf.space
+    embed_token: str = ""
+    embed_column: str = "embedding"   # chunks column the provider's vectors live in
 
     reranker_url: str = ""
     reranker_token: str = ""
@@ -60,15 +89,25 @@ class Settings:
 def get_settings() -> Settings:
     _load_dotenv()
     key = _env("GEMINI_API_KEY")
+    provider = _env("EMBED_PROVIDER", "gemini" if key else "hash")
+    e5 = provider == "e5"
     return Settings(
-        database_url=_env("DATABASE_URL"),
+        database_url=normalize_dsn(_env("DATABASE_URL")),
         redis_url=_env("REDIS_URL"),
+        upstash_rest_url=_env("UPSTASH_REDIS_REST_URL"),
+        upstash_rest_token=_env("UPSTASH_REDIS_REST_TOKEN"),
         gemini_api_key=key,
         llm_provider=_env("LLM_PROVIDER", "gemini" if key else "fake"),
-        llm_model=_env("LLM_MODEL", "gemini-2.5-flash"),
-        embed_provider=_env("EMBED_PROVIDER", "gemini" if key else "hash"),
-        embed_model=_env("EMBED_MODEL", "gemini-embedding-001"),
-        embed_dim=int(_env("EMBED_DIM", "768")),
+        llm_model=_env("LLM_MODEL", "gemini-3.5-flash-lite"),
+        llm_fast_model=_env("LLM_FAST_MODEL", "gemini-3.5-flash-lite"),
+        llm_fallback_model=_env("LLM_FALLBACK_MODEL", "gemini-3.1-flash-lite"),
+        embed_provider=provider,
+        # e5 has its own variables, so switching EMBED_PROVIDER never mixes Gemini's model/dims into it
+        embed_model=_env("E5_MODEL", "intfloat/multilingual-e5-small") if e5 else _env("EMBED_MODEL", "gemini-embedding-001"),
+        embed_dim=int(_env("E5_DIM", "384")) if e5 else int(_env("EMBED_DIM", "768")),
+        embed_url=_env("EMBED_URL"),
+        embed_token=_env("EMBED_TOKEN") or _env("RERANKER_TOKEN"),
+        embed_column=_env("EMBED_COLUMN", "embedding_e5" if e5 else "embedding"),
         reranker_url=_env("RERANKER_URL"),
         reranker_token=_env("RERANKER_TOKEN"),
         rerank_provider=_env("RERANK_PROVIDER", "space"),

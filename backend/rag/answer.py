@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterator, List, Optional
 
 from backend.core.lang import LANG_NAMES, STOPWORDS
-from backend.providers.llm import LLM, get_llm
+from backend.providers.llm import LLM, RateLimited, get_llm
 from backend.rag.store import Hit, tokenize
 
 REFUSAL = {
@@ -33,7 +33,9 @@ SYSTEM = (
     "1. Use ONLY the numbered sources. Every sentence with a fact ends with its source number like [1] or [1][3].\n"
     "2. If the sources do not answer the question, reply exactly with the REFUSAL text you are given.\n"
     "3. Eligibility verdicts are decided by the rule engine and given to you as facts. Explain them; never "
-    "change a verdict or invent a criterion.\n"
+    "change a verdict or invent a criterion. Say someone IS eligible only for an ELIGIBLE verdict; for MAYBE say "
+    "they may qualify and name the missing information; for NO say they don't qualify and why. If no verdict is "
+    "given for a scheme, describe its rules without telling the user whether they qualify.\n"
     "4. Reply in the requested language and script. Use simple words a first-time reader understands. "
     "Keep scheme names in their official form.\n"
     "5. Be brief: at most 6 short sentences or bullets, then a 'Documents:' line if documents are known.\n"
@@ -83,6 +85,7 @@ def build_prompt(question: str, hits: List[Hit], lang: str, verdicts: Optional[L
     if verdicts:
         lines = [f"- {v['name']}: {v['verdict'].upper()} ({'; '.join(v.get('reasons') or []) or 'no reasons'})"
                  + (f" — missing: {', '.join(v['missing'])}" if v.get("missing") else "")
+                 + (f" — user must also confirm: {'; '.join(v['also_check'])}" if v.get("also_check") else "")
                  for v in verdicts[:8]]
         parts.append("Rule-engine verdicts (facts, do not change):\n" + "\n".join(lines))
     parts.append(f"Sources:\n{sources}")
@@ -122,7 +125,10 @@ def generate(question: str, hits: List[Hit], lang: str, top_score: float, thresh
     if llm.is_fake:
         text = extractive_answer(question, hits, lang)
     else:
-        text = llm.complete(build_prompt(question, hits, lang, verdicts, profile), system=SYSTEM).strip()
+        try:
+            text = llm.complete(build_prompt(question, hits, lang, verdicts, profile), system=SYSTEM).strip()
+        except RateLimited:
+            text = extractive_answer(question, hits, lang)  # quota exhausted: quote the sources instead
     return finalize(text, hits, lang)
 
 
@@ -137,7 +143,14 @@ def stream_generate(question: str, hits: List[Hit], lang: str, top_score: float,
     if llm.is_fake:
         yield extractive_answer(question, hits, lang)
         return
-    yield from llm.stream(build_prompt(question, hits, lang, verdicts, profile), system=SYSTEM)
+    started = False
+    try:
+        for piece in llm.stream(build_prompt(question, hits, lang, verdicts, profile), system=SYSTEM):
+            started = True
+            yield piece
+    except RateLimited:
+        if not started:
+            yield extractive_answer(question, hits, lang)  # quota exhausted: quote the sources instead
 
 
 def is_refusal(text: str) -> bool:

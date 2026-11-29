@@ -1,0 +1,65 @@
+name: daily-refresh
+# Every night (03:30 IST): re-list myScheme (new / removed schemes + official eligibility tags), fetch new
+# schemes and 1/7 of the known ones (a full re-check every week), re-embed only what changed with the free
+# multilingual-e5 model on the runner, mark missing schemes inactive, write a change_log row.
+# Then a batched LLM pass fills income/land limits for up to 150 calls (~750 schemes) per night.
+on:
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+    inputs:
+      slugs:
+        description: "comma-separated slugs (empty = nightly slice)"
+        required: false
+      parts:
+        description: "re-check 1/N of known schemes (1 = all; takes ~4.5 h)"
+        required: false
+        default: "7"
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      HAQDAR_STATE: any
+      EMBED_PROVIDER: e5
+      LLM_WAIT_ON_LIMIT: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt -r ingest/requirements.txt "sentence-transformers>=3.0"
+      - name: Cache the e5 model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-multilingual-e5-small
+      - name: Restore raw page cache + listing
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw/myscheme
+            data/all_slugs.jsonl
+            data/scheme_tags.json
+          key: myscheme-raw-${{ github.run_id }}
+          restore-keys: myscheme-raw-
+      - name: Refresh
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "set the DATABASE_URL secret"; exit 1; fi
+          if [ -n "${{ inputs.slugs }}" ]; then
+            python -m ingest.refresh --slugs "${{ inputs.slugs }}"
+          else
+            python -m ingest.refresh --relist --parts "${{ inputs.parts || '7' }}"
+          fi
+      - name: Backfill embeddings (anything saved without a vector)
+        if: always()
+        run: python -m scripts.backfill_embeddings
+      - name: Batched criteria extraction (free LLM tier)
+        if: always() && env.GEMINI_API_KEY != ''
+        run: python -m ingest.criteria_batch --max-calls 150
