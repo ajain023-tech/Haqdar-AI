@@ -82,7 +82,10 @@ Fields for every scheme:
 - disability, bpl, minority: true if only for that group, else null
 - marital_status: list from {marital}, or null
 - residence: "rural" | "urban" | null
-- benefit_amount: the main cash benefit in rupees PER YEAR as an int (one-time amounts as they are), or null
+- benefit_amount: the main cash benefit in rupees PER YEAR as an int (one-time amounts as they are), or null;
+  null for loans, awards, savings limits and money paid only after a death or accident
+- not_expressible: list of short plain-English conditions the fields above cannot hold (e.g. "from a
+  North-Eastern state", "family member died in an accident", "studying engineering"), or []
 
 {schemes}
 
@@ -239,6 +242,9 @@ def extract_criteria_batch(items: List[Dict[str, Any]], llm: Optional[LLM] = Non
                     raw = data.get(str(n)) or data.get(n)
                     if isinstance(raw, dict):
                         crit = normalise(raw, it.get("state") or "ALL")
+                        extra = raw.get("not_expressible")
+                        if isinstance(extra, list):
+                            crit["_not_expressible"] = [str(x)[:160] for x in extra if isinstance(x, str) and x.strip()][:6]
                         amt = raw.get("benefit_amount")
                         crit["_benefit_amount"] = int(amt) if isinstance(amt, (int, float)) and 0 < amt < 1e8 else None
                         out[it["slug"]] = {**crit, "_extracted_by": "llm"}

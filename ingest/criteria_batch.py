@@ -67,12 +67,14 @@ def run(max_calls: int = 200, state: Optional[str] = None, size: int = 5, log=pr
             s = next(x for x in group if x["slug"] == it["slug"])
             old = s.get("criteria") or {}
             amount = new.pop("_benefit_amount", None)
+            extra = new.get("_not_expressible") or []
             # Official-tag fields stay as they are; the LLM fills the gaps.
             official = {k: v for k, v in old.items() if not k.startswith("_")} if "myscheme_tags" in str(old.get("_extracted_by", "")) else {}
             merged = merge_criteria(official, {k: v for k, v in new.items() if not k.startswith("_")})
             merged["_extracted_by"] = ("myscheme_tags+" if official else "") + "llm"
-            if old.get("_not_expressible"):
-                merged["_not_expressible"] = old["_not_expressible"]
+            also = list(dict.fromkeys((old.get("_not_expressible") or []) + extra))
+            if also:
+                merged["_not_expressible"] = also
             store.set_criteria(it["slug"], merged)
             if amount and not s.get("benefit_amount"):
                 store.set_benefit_amount(it["slug"], amount)
