@@ -67,6 +67,8 @@ export const STRINGS = {
     extraDetails: "What happened (optional)", makeLetter: "Draft my letter", commonReasons: "Common reasons",
     nextSteps: "Next steps", copyLetter: "Copy letter", fileOnline: "File on CPGRAMS",
     newForYou: "{n} new schemes match your saved details", seeThem: "See them",
+    navBrowse: "All schemes", browseTitle: "All government schemes", allIndia: "All India (every state)",
+    allCategories: "All categories", searchNames: "Search scheme names…", showMore: "Show more",
   },
   hi: {
     tagline: "हक़ से, अपनी योजना",
@@ -133,6 +135,8 @@ export const STRINGS = {
     extraDetails: "क्या हुआ (वैकल्पिक)", makeLetter: "मेरा पत्र तैयार करें", commonReasons: "आम कारण",
     nextSteps: "आगे क्या करें", copyLetter: "पत्र कॉपी करें", fileOnline: "CPGRAMS पर दर्ज करें",
     newForYou: "आपकी सेव जानकारी से {n} नई योजनाएँ मेल खाती हैं", seeThem: "देखें",
+    navBrowse: "सभी योजनाएँ", browseTitle: "सभी सरकारी योजनाएँ", allIndia: "पूरा भारत (हर राज्य)",
+    allCategories: "सभी श्रेणियाँ", searchNames: "योजना का नाम खोजें…", showMore: "और दिखाएँ",
   },
 } as const;
 
