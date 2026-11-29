@@ -41,7 +41,7 @@ from backend.core.states import normalise_state  # noqa: E402
 from backend.rag.indexer import content_hash, index_scheme  # noqa: E402
 from backend.rag.store import Store, get_store  # noqa: E402
 from ingest import scraper  # noqa: E402
-from ingest.criteria import extract_criteria  # noqa: E402
+from ingest.criteria import criteria_from_tags, extract_criteria, merge_criteria  # noqa: E402
 from ingest.parse import parse_raw  # noqa: E402
 
 STATE = os.environ.get("HAQDAR_STATE", "any")   # "any" = central + every state; or one state name
@@ -57,6 +57,39 @@ def _parse_dt(v: Any) -> Optional[datetime]:
         return datetime.fromisoformat(str(v))
     except (TypeError, ValueError):
         return None
+
+
+# Per-scheme LLM criteria extraction during refresh. Off by default: at 5,000 schemes it would use the
+# whole free LLM quota; ingest/criteria_batch.py does it 5 schemes per call instead.
+CRITERIA_LLM = os.environ.get("CRITERIA_LLM", "0") == "1"
+_LISTING: Optional[Dict[str, Dict[str, Any]]] = None
+_TAGS: Optional[Dict[str, Dict[str, List[str]]]] = None
+
+
+def official_info(slug: str) -> Dict[str, Any]:
+    """Listing entry + eligibility tags myScheme publishes for this slug ({} if unknown)."""
+    global _LISTING, _TAGS
+    if _LISTING is None:
+        _LISTING, _TAGS = scraper.load_listing(), scraper.load_tags()
+    item = (_LISTING or {}).get(slug)
+    if not item:
+        return {}
+    return {"listing": item, "tags": (_TAGS or {}).get(slug, {})}
+
+
+def scheme_criteria(slug: str, scheme: Dict[str, Any], sections_en: Dict[str, str]) -> Dict[str, Any]:
+    """Official tags first; the text (regex, or the LLM when CRITERIA_LLM=1) fills income, land, etc."""
+    info = official_info(slug)
+    if CRITERIA_LLM:
+        text = extract_criteria(sections_en, scheme["state"])
+    else:
+        text = {**(scheme.get("criteria") or {}), "_extracted_by": "regex"}
+    if not info:
+        return text
+    official = criteria_from_tags(info["tags"], info["listing"].get("filters", {}).get("age"), scheme["state"])
+    merged = merge_criteria(official, text)
+    merged["_extracted_by"] = f"myscheme_tags+{text.get('_extracted_by', 'regex')}"
+    return merged
 
 
 def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dict[str, Any]:
@@ -75,16 +108,30 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
     scheme = rec["scheme"]
     if STATE.lower() != "any" and scheme["state"] not in ("ALL", normalise_state(STATE)):
         return {"slug": slug, "status": "out_of_scope"}
+    info = official_info(slug)
+    if info:
+        scheme["tags"] = info["tags"]
+        if info["listing"].get("close_date"):
+            scheme["tags"] = {**scheme["tags"], "closeDate": [info["listing"]["close_date"]]}
 
     new_hash = content_hash(rec["sections"])
     existing = store.get_scheme(slug)
     if existing and existing.get("content_hash") == new_hash:
-        index_scheme(dict(scheme, criteria=existing.get("criteria") or {}, content_hash=new_hash,
+        crit = existing.get("criteria") or {}
+        # Schemes loaded before the official tags existed get them once (hand-verified ones are kept).
+        if info and existing.get("verification") != "verified" and \
+                "myscheme_tags" not in str(crit.get("_extracted_by", "")):
+            crit = scheme_criteria(slug, dict(scheme, criteria=crit), rec["sections"].get("en", {}))
+            store.set_criteria(slug, crit)
+        index_scheme(dict(scheme, criteria=crit, content_hash=new_hash,
                           verification=existing.get("verification")), rec["sections"], store=store)
         return {"slug": slug, "status": "unchanged"}
 
-    # New or changed: re-extract criteria (the only LLM cost in ingestion) and re-embed this scheme.
-    scheme["criteria"] = extract_criteria(rec["sections"].get("en", {}), scheme["state"])
+    # New or changed: re-derive criteria and re-embed this scheme. Hand-verified criteria are kept.
+    if existing and existing.get("verification") == "verified" and existing.get("criteria"):
+        scheme["criteria"] = existing["criteria"]
+    else:
+        scheme["criteria"] = scheme_criteria(slug, scheme, rec["sections"].get("en", {}))
     scheme["content_hash"] = new_hash
     was_verified = bool(existing and existing.get("verification") == "verified")
     scheme["verification"] = "stale" if was_verified else "auto"
@@ -104,18 +151,35 @@ def mark_stale(store: Store, now: Optional[datetime] = None) -> List[str]:
     return out
 
 
+def todays_slice(slugs: List[str], known: set, parts: int, day: Optional[int] = None) -> List[str]:
+    """New slugs always, plus the 1/`parts` of known ones whose stable hash lands on today.
+
+    With parts=7 every scheme is re-checked once a week, and a nightly run fits a CI job's time limit.
+    """
+    import zlib
+    day = datetime.now(timezone.utc).toordinal() % parts if day is None else day
+    return [s for s in slugs if s not in known or zlib.crc32(s.encode()) % parts == day]
+
+
 def run(slugs: Optional[List[str]] = None, store: Optional[Store] = None, fetch: bool = True,
         scrape_fn: Callable[..., Dict[str, int]] = scraper.scrape, log: Callable[[str], None] = print,
-        limit: int = 0, change_log: bool = True) -> Dict[str, Any]:
+        limit: int = 0, change_log: bool = True, parts: int = 1) -> Dict[str, Any]:
     """Refresh `slugs` (None = discover everything). change_log=False for one group of a batched run:
-    the finalize step writes the night's single change_log row from all the groups' reports."""
+    the finalize step writes the night's single change_log row from all the groups' reports.
+    parts > 1 (unbatched full runs only): new slugs plus 1/parts of the known ones."""
     store = store or get_store()
     full_run = slugs is None
     if full_run:
         import httpx
-        with httpx.Client(timeout=30, headers={"User-Agent": scraper.UA}) as c:
-            slugs = scraper.discover(c) if fetch else [f.rsplit(".", 2)[0] for f in _cached_files()]
+        if fetch:
+            with httpx.Client(timeout=30, headers={"User-Agent": scraper.UA}) as c:
+                slugs = scraper.discover(c)   # out-of-scope states are skipped in process_slug
+        else:
+            slugs = [f.rsplit(".", 2)[0] for f in _cached_files()]
     slugs = list(dict.fromkeys(slugs))
+    discovered = list(slugs)
+    if full_run and parts > 1:
+        slugs = todays_slice(slugs, {s["slug"] for s in store.list_schemes(status="active")}, parts)
     if limit:
         slugs = slugs[:limit]
     log(f"refresh: {len(slugs)} schemes")
@@ -129,7 +193,7 @@ def run(slugs: Optional[List[str]] = None, store: Optional[Store] = None, fetch:
 
     gone = set(by_status.get("not_found", []))
     if full_run and fetch:  # absence only means "removed" when we actually re-discovered the site
-        seen = set(slugs)
+        seen = set(discovered)
         gone |= {s["slug"] for s in store.list_schemes() if s["slug"] not in seen}
     inactive = store.mark_inactive(sorted(gone))
     stale = mark_stale(store)
@@ -295,7 +359,11 @@ def main(argv: Optional[List[str]] = None) -> None:
     ap.add_argument("--group-size", type=int, default=GROUP_SIZE)
     ap.add_argument("--finalize", default="", metavar="DIR", help="combine the group reports in DIR")
     ap.add_argument("--discovered", default="", help="with --finalize: discovered.txt from --plan")
+    ap.add_argument("--parts", type=int, default=1, help="unbatched full run: re-check 1/N of known schemes")
+    ap.add_argument("--relist", action="store_true", help="re-crawl myScheme's official eligibility tags first")
     args = ap.parse_args(argv)
+    if args.relist:   # official eligibility tags (the listing itself is refreshed by every full discovery)
+        scraper.list_tags()
 
     slugs = scraper.read_slugs_file(args.slugs_file) if args.slugs_file else \
         (args.slugs.split(",") if args.slugs else None)
@@ -307,7 +375,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             else None
         finalize(_read_reports(args.finalize), disc)
         return
-    result = run(slugs, fetch=not args.offline, limit=args.limit, change_log=not args.no_change_log)
+    result = run(slugs, fetch=not args.offline, limit=args.limit, change_log=not args.no_change_log,
+                 parts=args.parts)
     if args.report:
         os.makedirs(os.path.dirname(args.report) or ".", exist_ok=True)
         with open(args.report, "w", encoding="utf-8") as fh:

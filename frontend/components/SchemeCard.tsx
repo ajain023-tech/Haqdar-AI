@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { Citation, SchemeCard as Card, Verdict, Verification } from "@/lib/types";
-import { FIELD_LABELS } from "@/lib/i18n";
+import { FIELD_LABELS, inr } from "@/lib/i18n";
 import { usePrefs } from "./Prefs";
 
 const VERDICT_STYLE: Record<Verdict, string> = {
@@ -47,7 +47,17 @@ export function SchemeCard({ card }: { card: Card }) {
         )}
       </div>
 
+      {card.benefit_amount ? (
+        <p className="text-sm font-semibold text-emerald-800">≈ {inr(card.benefit_amount, lang)}</p>
+      ) : null}
       {card.benefits && <p className="text-stone-700">{card.benefits}</p>}
+      {card.apply_mode && card.apply_mode.length > 0 && (
+        <p className="text-xs text-stone-500">
+          {card.apply_mode.some((m) => m.startsWith("Online")) ? t.onlineApply : ""}
+          {card.apply_mode.some((m) => m.startsWith("Online")) && card.apply_mode.includes("Offline") ? " · " : ""}
+          {card.apply_mode.includes("Offline") ? t.offlineApply : ""}
+        </p>
+      )}
 
       {card.reasons.length > 0 && (
         <p className="text-sm text-stone-600"><span className="font-medium">{t.whyMatch}:</span> {card.reasons.join(" · ")}</p>

@@ -310,7 +310,8 @@ class Agent:
                 "missing": v.missing if v else [], "also_check": v.also_check if v else [],
                 "benefits": (s.get("benefits") or "")[:400], "documents_required": s.get("documents_required") or [],
                 "source_url": s.get("source_url"), "last_checked": s.get("last_checked"),
-                "verification": s.get("verification"),
+                "verification": s.get("verification"), "benefit_amount": s.get("benefit_amount"),
+                "apply_mode": (s.get("tags") or {}).get("applicationMode") or [],
             })
         return cards
 

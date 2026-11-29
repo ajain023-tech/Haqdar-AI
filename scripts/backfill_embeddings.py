@@ -17,7 +17,7 @@ from backend.providers.embeddings import EmbeddingQuotaExceeded, get_embedder  #
 from backend.rag.store import get_store  # noqa: E402
 
 
-def backfill(max_chunks: int = 0, batch: int = 50, log=print) -> int:
+def backfill(max_chunks: int = 0, batch: int = 256, log=print) -> int:
     store, embedder = get_store(), get_embedder()
     done = 0
     while not max_chunks or done < max_chunks:

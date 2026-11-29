@@ -14,6 +14,10 @@ re-run only fetches what is missing or stale. Only allowlisted government domain
     python -m ingest.scraper --slugs pm-kisan,pmuy          # fetch two schemes (en + hi)
     python -m ingest.scraper --discover --limit 250          # listing + sitemap + seed list, first 250
     python -m ingest.scraper --list-only                     # refresh data/all_slugs.jsonl, counts per state
+    python -m ingest.scraper --tags                          # official eligibility tags -> data/scheme_tags.json
+
+Fetch modes: "json" (default) requests the same public JSON a scheme page loads (details, documents, FAQs)
+over plain HTTP, ~3 s per scheme; "render" loads each page in headless Chromium (slower; the old path).
 """
 from __future__ import annotations
 
@@ -114,6 +118,10 @@ def listing_record(fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "level": fields.get("level"), "ministry": fields.get("nodalMinistryName"),
         "department": fields.get("nodalDepartmentName"), "categories": fields.get("schemeCategory") or [],
         "close_date": fields.get("schemeCloseDate"),
+        "short_title": fields.get("schemeShortTitle"), "tags": fields.get("tags") or [],
+        "brief": fields.get("briefDescription"), "scheme_for": fields.get("schemeFor"),
+        # structured eligibility filter myScheme itself uses (age ranges per group): free criteria hint
+        "filters": {"age": fields["age"]} if isinstance(fields.get("age"), dict) else {},
     }
 
 
@@ -223,6 +231,109 @@ def read_slugs_file(path: str) -> List[str]:
         return [s.strip() for s in fh if s.strip() and not s.lstrip().startswith("#")]
 
 
+# ------------------------------------------------------------------ official eligibility tags
+SEARCH_PAGE = f"{BASE}/search"
+LIST_API = "/api/apisetu/search/schemes?lang=en&q=%5B%5D&keyword=&sort=" + LISTING_SORT + "&from={start}&size={size}"
+LIST_PAGE_SIZE = LISTING_PAGE_SIZE
+JSON_DELAY_S = 1.0     # gap between JSON requests (each scheme = 3 small requests)
+
+
+_FETCH_JS = """async (u) => {
+    try {
+        const r = await fetch(u, {headers: {accept: "application/json"}, signal: AbortSignal.timeout(30000)});
+        return {status: r.status, body: await r.text()};
+    } catch (e) { return {status: 0, body: ""}; }   // timeout / network drop -> treated as an error
+}"""
+
+
+class _Page:
+    """Stand-in for the old Playwright page: `evaluate(_FETCH_JS, path)` -> {"status", "body"} over plain HTTP."""
+
+    def __init__(self) -> None:
+        self._c = httpx.Client(base_url=BASE, timeout=30.0, follow_redirects=True,
+                               headers={"User-Agent": UA, "Accept": "application/json", "Referer": SEARCH_PAGE})
+
+    def evaluate(self, _js: str, path: str) -> Dict[str, Any]:
+        try:
+            r = self._c.get(path)
+            return {"status": r.status_code, "body": r.text}
+        except httpx.HTTPError:
+            return {"status": 0, "body": ""}
+
+    def close(self) -> None:
+        self._c.close()
+
+
+TAGS_FILE = os.path.join("data", "scheme_tags.json")
+# Facets whose values say who a scheme is for ("All" / "No" / "Both" mean no condition, so they're skipped).
+TAG_FACETS = ["gender", "caste", "residence", "minority", "disability", "maritalStatus", "isBpl",
+              "isEconomicDistress", "isGovEmployee", "employmentStatus", "isStudent", "occupation",
+              "benefitTypes", "applicationMode", "dbtScheme"]
+NO_CONDITION = {"all", "no", "both"}
+
+
+def list_tags(delay_s: float = DELAY_S, log=print, page_size: int = LIST_PAGE_SIZE) -> Dict[str, Dict[str, List[str]]]:
+    """myScheme's own eligibility tags per scheme: for each facet value, page through the filtered listing.
+
+    -> {slug: {"gender": ["Female"], "occupation": ["Farmer"], ...}}, saved to data/scheme_tags.json.
+    ~100 requests; these tags become free, official criteria (see ingest.criteria.criteria_from_tags).
+    """
+    from urllib.parse import quote
+    tags: Dict[str, Dict[str, List[str]]] = {}
+    page = _Page()
+    if True:
+        first = json.loads(page.evaluate(_FETCH_JS, LIST_API.format(start=0, size=1))["body"])["data"]
+        facets = {f["identifier"]: [e["label"] for e in f["entries"]] for f in first["facets"]}
+        for ident in TAG_FACETS:
+            for value in facets.get(ident, []):
+                if str(value).lower() in NO_CONDITION:
+                    continue
+                q = quote(json.dumps([{"identifier": ident, "value": value}]))
+                start, total, errors = 0, None, 0
+                while total is None or start < total:
+                    url = LIST_API.format(start=start, size=page_size).replace("q=%5B%5D", f"q={q}")
+                    try:
+                        hits = json.loads(page.evaluate(_FETCH_JS, url)["body"])["data"]["hits"]
+                    except Exception:  # noqa: BLE001
+                        errors += 1
+                        if errors >= MAX_CONSECUTIVE_ERRORS:
+                            break
+                        time.sleep(BACKOFF_S)
+                        continue
+                    total = hits["page"]["total"]
+                    for it in hits["items"]:
+                        slug = (it.get("fields") or {}).get("slug")
+                        if slug:
+                            vals = tags.setdefault(slug, {}).setdefault(ident, [])
+                            if value not in vals:
+                                vals.append(value)
+                    start += page_size
+                    time.sleep(delay_s)
+                log(f"  tags: {ident}={value}: {total}")
+        page.close()
+    os.makedirs(os.path.dirname(TAGS_FILE), exist_ok=True)
+    with open(TAGS_FILE, "w", encoding="utf-8") as fh:
+        json.dump(tags, fh, ensure_ascii=False)
+    return tags
+
+
+def load_tags() -> Dict[str, Dict[str, List[str]]]:
+    if not os.path.exists(TAGS_FILE):
+        return {}
+    with open(TAGS_FILE, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def load_listing(path: str = ALL_SLUGS_FILE) -> Dict[str, Dict[str, Any]]:
+    """slug -> listing record, from the last listing run ({} if it never ran)."""
+    return {r["slug"]: r for r in read_listing(path)}
+
+
+def listing_state(rec: Dict[str, Any]) -> str:
+    """'ALL' for a central scheme, else the canonical name of the (first) state it serves."""
+    return rec.get("state") or "ALL"
+
+
 # ------------------------------------------------------------------ fetching
 @dataclass
 class RawPage:
@@ -317,8 +428,65 @@ class Scraper:
         return RawPage(slug, lang, url, now_iso(), status, content, text, sorted(set(links)))
 
 
+class JsonScraper:
+    """Requests the same public JSON a scheme page loads (details, documents, FAQs). No browser, no keys.
+
+    One request at a time, JSON_DELAY_S apart; 30 s timeout per request.
+    """
+
+    def __init__(self, delay_s: float = JSON_DELAY_S) -> None:
+        self._client = httpx.Client(base_url=BASE, timeout=30.0, follow_redirects=True,
+                                    headers={"User-Agent": UA, "Accept": "application/json",
+                                             "Referer": SEARCH_PAGE})
+        self.delay_s = delay_s
+        self._last = 0.0
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> "JsonScraper":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def _get(self, path: str) -> tuple:
+        gap = time.time() - self._last
+        if gap < self.delay_s:
+            time.sleep(self.delay_s - gap)
+        self._last = time.time()
+        try:
+            r = self._client.get(path)
+        except httpx.HTTPError:
+            return 0, None
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, None
+
+    def fetch(self, slug: str, lang: str = "en") -> RawPage:
+        url = f"{BASE}/schemes/{slug}" if lang == "en" else f"{BASE}/{lang}/schemes/{slug}"
+        content: Dict[str, Any] = {}
+        status_code, body = self._get(f"/api/apisetu/schemes?slug={slug}&lang={lang}")
+        data = (body or {}).get("data") if isinstance(body, dict) else None
+        if not data or not (data.get(lang) or data.get("en")):
+            status = "not_found" if status_code in (200, 404) and isinstance(body, dict) else "error"
+            return RawPage(slug, lang, url, now_iso(), status, content, "", [])
+        content["scheme"] = body
+        sid = data.get("_id")
+        if sid:
+            for key in ("documents", "faqs"):
+                code, b = self._get(f"/api/apisetu/schemes/{sid}/{key}?lang={lang}")
+                if code == 200 and isinstance(b, dict):
+                    content[key] = b
+        links = sorted({r.get("url", "").strip() for r in
+                        ((data.get(lang) or data.get("en") or {}).get("schemeContent") or {}).get("references") or []
+                        if allowed_url((r.get("url") or "").strip(), fetch=False)})
+        return RawPage(slug, lang, url, now_iso(), "ok", content, "", links)
+
+
 def scrape(slugs: Iterable[str], langs: Iterable[str] = ("en",), max_age_hours: float = 20,
-           log=print) -> Dict[str, int]:
+           log=print, mode: str = "json") -> Dict[str, int]:
     """Fetch every slug x lang unless a fresh copy is cached. Returns counts by status."""
     counts: Dict[str, int] = {}
     todo = []
@@ -334,7 +502,7 @@ def scrape(slugs: Iterable[str], langs: Iterable[str] = ("en",), max_age_hours: 
     if not todo:
         return counts
     errors_in_a_row = 0
-    with Scraper() as s:
+    with (JsonScraper() if mode == "json" else Scraper()) as s:
         for i, (slug, lang) in enumerate(todo, 1):
             page = s.fetch(slug, lang)
             if page.status == "error":
@@ -353,7 +521,7 @@ def scrape(slugs: Iterable[str], langs: Iterable[str] = ("en",), max_age_hours: 
                 log(f"  {errors_in_a_row} errors in a row: the site is throttling us; stopping. "
                     f"Cached pages are kept, re-run later to continue.")
                 break
-            if i % 20 == 0:
+            if i % 50 == 0:
                 log(f"  fetched {i}/{len(todo)} {counts}")
     return counts
 
@@ -367,8 +535,16 @@ def main() -> None:
     ap.add_argument("--langs", default="en", help="en,hi also fetches the Hindi page (kept only if it has Hindi content)")
     ap.add_argument("--list-only", action="store_true",
                     help=f"page through the search listing, write {ALL_SLUGS_FILE}, print counts per state")
+    ap.add_argument("--tags", action="store_true", help="crawl myScheme's eligibility tags into data/scheme_tags.json")
+    ap.add_argument("--state", default="any", help="with --discover: central + this state's schemes (from the listing)")
+    ap.add_argument("--mode", default="json", choices=["json", "render"],
+                    help="json = the page's own JSON over HTTP (fast); render = headless Chromium")
+    ap.add_argument("--max-age-hours", type=float, default=20)
     args = ap.parse_args()
-    if args.list_only:
+    if args.tags:
+        tags = list_tags()
+        print(f"tags for {len(tags)} schemes -> {TAGS_FILE}")
+        return
         with httpx.Client(timeout=30, headers={"User-Agent": UA}) as c:
             records = list_slugs(c)
         if not records:
@@ -387,10 +563,19 @@ def main() -> None:
     else:
         with httpx.Client(timeout=30, headers={"User-Agent": UA}) as c:
             slugs = discover(c)
+        if args.state.lower() != "any":
+            want = normalise_state(args.state)
+            states = {s: listing_state(r) for s, r in load_listing().items()}
+            slugs = [s for s in slugs if states.get(s) in ("ALL", want)]
     if args.limit:
         slugs = slugs[:args.limit]
     print(f"{len(slugs)} schemes to check")
-    print(scrape(slugs, args.langs.split(",")))
+    extra: Dict[str, Any] = {}   # only non-defaults, so scrape() stand-ins with the old signature still work
+    if args.max_age_hours != 20:
+        extra["max_age_hours"] = args.max_age_hours
+    if args.mode != "json":
+        extra["mode"] = args.mode
+    print(scrape(slugs, args.langs.split(","), **extra))
 
 
 if __name__ == "__main__":

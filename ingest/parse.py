@@ -10,6 +10,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from backend.core.states import normalise_state
+from ingest.benefits import estimate_amount
 from scripts.load_hf_dataset import (MYSCHEME_URL, bootstrap_criteria, parse_pdf_text, pick_category,
                                      split_documents)
 
@@ -217,6 +218,7 @@ def parse_raw(raw_by_lang: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]
         "status": "active",
         "source_url": MYSCHEME_URL.format(slug=slug),
         "pdf_url": pdf,
+        "benefit_amount": estimate_amount(en_secs.get("benefits")),
     }
     return {"scheme": scheme, "sections": sections_by_lang, "references": refs, "tags": tags,
             "short_title": b.get("schemeShortTitle"), "fetched_at": en_raw.get("fetched_at")}

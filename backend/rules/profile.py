@@ -12,7 +12,7 @@ from backend.core.states import STATES, find_state, normalise_state
 from backend.providers.llm import LLM, get_fast_llm
 
 PROFILE_FIELDS = ["state", "age", "gender", "occupation", "annual_income", "land_acres",
-                  "social_category", "disability", "bpl"]
+                  "social_category", "disability", "bpl", "marital_status", "residence", "minority"]
 
 OCCUPATIONS = {
     "farmer": ["farmer", "kisan", "kisaan", "kheti", "किसान", "खेती"],
@@ -24,9 +24,20 @@ OCCUPATIONS = {
     "entrepreneur": ["business", "entrepreneur", "startup", "dukan", "दुकान", "vyapar", "व्यापार"],
     "fisherman": ["fisherman", "fishermen", "machhuara", "मछुआरा", "machli"],
     "construction_worker": ["construction worker", "mistri", "rajmistri", "राजमिस्त्री", "nirman shramik"],
+    "dairy_farmer": ["dairy", "pashupalan", "पशुपालन", "doodh", "दूध"],
+    "artist": ["artist", "kalakar", "कलाकार", "musician", "singer"],
+    "sportsperson": ["sportsperson", "athlete", "khiladi", "खिलाड़ी", "player"],
+    "ex_serviceman": ["ex-serviceman", "ex serviceman", "ex-army", "retired army", "purv sainik", "पूर्व सैनिक"],
+    "journalist": ["journalist", "patrakar", "पत्रकार", "reporter"],
+    "safai_karamchari": ["safai karamchari", "sanitation worker", "सफाई कर्मचारी", "safai"],
+    "teacher": ["teacher", "shikshak", "शिक्षक", "lecturer", "professor"],
+    "health_worker": ["asha worker", "anganwadi", "आशा", "आंगनवाड़ी", "health worker", "nurse"],
+    "lawyer": ["lawyer", "advocate", "vakil", "वकील"],
+    "salaried": ["salaried", "naukri", "नौकरी", "job in", "employee", "private job"],
 }
-OCCUPATION_ORDER = ["construction_worker", "street_vendor", "fisherman", "farmer", "student", "artisan",
-                    "entrepreneur", "unemployed", "labourer"]  # specific before generic ("worker")
+OCCUPATION_ORDER = ["construction_worker", "safai_karamchari", "street_vendor", "fisherman", "dairy_farmer",
+                    "ex_serviceman", "health_worker", "journalist", "lawyer", "teacher", "sportsperson", "artist",
+                    "farmer", "student", "artisan", "entrepreneur", "unemployed", "salaried", "labourer"]  # specific before generic ("worker")
 
 _HINDI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
@@ -102,6 +113,25 @@ def _rules_extract(text: str, state_hint: Optional[str] = None) -> Dict[str, Any
         if re.search(r"\b(general|gen)\b|सामान्य", low):
             out["social_category"] = "General"
 
+    if re.search(r"\b(widow|widowed|widower|vidhwa|vidhva|vidhava|vidhur)\b|विधवा|विधुर", low):
+        out["marital_status"] = "widowed"
+    elif re.search(r"\b(divorced|divorcee|talaak|talaq|talaakshuda)\b|तलाक", low):
+        out["marital_status"] = "divorced"
+    elif re.search(r"\b(separated)\b|परित्यक्ता", low):
+        out["marital_status"] = "separated"
+    elif re.search(r"\b(unmarried|not married|single|kunwari|avivahit)\b|अविवाहित|कुंवारी", low):
+        out["marital_status"] = "never_married"
+    elif re.search(r"\b(married|shaadi\s*shuda|shadishuda|vivahit)\b|विवाहित|शादीशुदा", low):
+        out["marital_status"] = "married"
+
+    if re.search(r"\b(village|rural|gaon|gaanv|gram)\b|गाँव|गांव|ग्रामीण", low):
+        out["residence"] = "rural"
+    elif re.search(r"\b(city|urban|town|shehar|shahar|nagar)\b|शहर|शहरी|नगर", low):
+        out["residence"] = "urban"
+
+    if re.search(r"\b(muslim|christian|sikh|buddhist|jain|parsi|minority|alpsankhyak)\b|मुस्लिम|ईसाई|सिख|बौद्ध|जैन|पारसी|अल्पसंख्यक", low):
+        out["minority"] = True
+
     if re.search(r"disab|divyang|handicap|विकलांग|दिव्यांग", low):
         out["disability"] = True
     if re.search(r"\bbpl\b|below poverty|गरीबी रेखा|बीपीएल", low):
@@ -119,7 +149,14 @@ def answer_followup(text: str, fld: str) -> Dict[str, Any]:
     low = t.lower()
     if fld == "land_acres" and _BIGHA.search(low):
         return {}  # "5 bigha" is never 5 acres; _rules_extract converts it if the state's size is known
-    if fld in ("bpl", "disability"):
+    if fld == "marital_status" or fld == "residence":
+        found = _rules_extract(t)
+        if fld in found:
+            return {fld: found[fld]}
+        if fld == "marital_status" and re.search(r"\b(no|nahi|single)\b", low):
+            return {"marital_status": "never_married"}
+        return {}
+    if fld in ("bpl", "disability", "minority"):
         if NO.search(low):
             return {fld: False}
         if YES.search(low):
@@ -152,7 +189,8 @@ def _llm_extract(llm: LLM, text: str) -> Dict[str, Any]:
         "Extract the citizen's eligibility profile from the message (Hindi, Hinglish or English).\n"
         f"Return JSON with only these keys when stated: {', '.join(PROFILE_FIELDS)}.\n"
         "state = Indian state name in English; age, annual_income (INR per year), land_acres = numbers; "
-        "gender = male|female; social_category = SC|ST|OBC|General; disability, bpl = booleans; "
+        "gender = male|female; social_category = SC|ST|OBC|General|EWS; disability, bpl, minority = booleans; "
+        "marital_status = never_married|married|widowed|divorced|separated; residence = rural|urban; "
         "occupation = one word like farmer, student, labourer, street_vendor, artisan, entrepreneur.\n"
         "If land is given in bigha, omit land_acres (bigha size differs by state; we convert it ourselves).\n"
         "Omit anything not stated. Never include names, phone numbers or ID numbers.\n\n"
@@ -188,5 +226,6 @@ def extract_profile(text: str, existing: Optional[Dict[str, Any]] = None, llm: O
     if found.get("state"):
         found["state"] = normalise_state(found["state"])  # the LLM may say "Jammu & Kashmir" or "Orissa"
     merged = dict(existing or {})
-    merged.update({k: v for k, v in found.items() if k in PROFILE_FIELDS})
+    merged.update({k: v for k, v in found.items() if k in PROFILE_FIELDS and v is not None})
     return merged
+

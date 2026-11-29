@@ -1,7 +1,7 @@
 // API client for the Haqdar backend, with a contract-based mock fallback.
 import { mockChat, mockEligibility, mockScheme, mockUpdates, mockVoice } from "./mock";
 import type {
-  ChatEvent, EligibilityResponse, Lang, Profile, SchemeDetail, UpdateRow, VoiceResult,
+  ChatEvent, CheckResult, Coverage, EligibilityResponse, Lang, Profile, SchemeDetail, UpdateRow, VoiceResult,
 } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
@@ -129,4 +129,27 @@ export async function speak(text: string, lang: Lang): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Fake-scheme checker: does the scheme named in a forwarded message exist in official data? */
+export function checkMessage(text: string, lang: "en" | "hi" = "en"): Promise<CheckResult> {
+  if (USE_MOCK) {
+    const official = /ujjwala|kisan|sumangala/i.test(text);
+    return Promise.resolve({
+      verdict: official ? "official" : "not_found", named: null, red_flags: /fee|otp|bit\.ly/i.test(text) ? ["asks for a fee"] : [],
+      matches: official ? [{ slug: "pmuy", name: "Pradhan Mantri Ujjwala Yojana", state: "ALL", source_url: "https://www.myscheme.gov.in/schemes/pmuy", match: 1 }] : [],
+      advice: official ? "This matches an official scheme." : "We couldn't find this scheme in official data.",
+    });
+  }
+  return json("/check", { method: "POST", body: JSON.stringify({ text, lang }) });
+}
+
+export function coverage(): Promise<Coverage> {
+  if (USE_MOCK) {
+    return Promise.resolve({ total: { schemes: 5, with_rules: 5, verified: 0, stale: 0, with_amount: 3 }, states_covered: 1,
+      states: [{ state: "Central", schemes: 4, with_rules: 4, verified: 0, stale: 0, with_amount: 2 },
+               { state: "Uttar Pradesh", schemes: 1, with_rules: 1, verified: 0, stale: 0, with_amount: 1 }],
+      official_total: 5204 });
+  }
+  return json("/coverage");
 }

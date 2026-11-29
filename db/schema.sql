@@ -73,6 +73,15 @@ CREATE TABLE IF NOT EXISTS eval_questions (
     gold_answer     text
 );
 
+-- Free self-hosted embeddings (intfloat/multilingual-e5-small, 384 dims) as half-precision vectors:
+-- ~770 bytes per chunk, so ~40,000 chunks fit the 500 MB free database. EMBED_PROVIDER=e5 reads this column.
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS embedding_e5 halfvec(384);
+CREATE INDEX IF NOT EXISTS chunks_embedding_e5_hnsw ON chunks USING hnsw (embedding_e5 halfvec_cosine_ops);
+
+-- Eligibility tags myScheme itself publishes (gender, caste, occupation, application mode, ...) + listing data.
+ALTER TABLE schemes ADD COLUMN IF NOT EXISTS tags jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE schemes ADD COLUMN IF NOT EXISTS benefit_amount int;     -- rupees per year, when the text states one
+
 -- Indexes: HNSW on embedding, GIN on tsv and criteria, B-tree on state and status.
 CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX IF NOT EXISTS chunks_tsv_gin        ON chunks USING gin (tsv);

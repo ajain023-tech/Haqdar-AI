@@ -6,6 +6,8 @@
     POST /search          retrieval only (debug, eval, Day 1 unblocker)
     GET  /schemes/{slug}  scheme detail, documents, source, last checked, verification
     GET  /updates         recent change log
+    POST /check           fake-scheme checker: does the scheme in a forwarded message exist?
+    GET  /coverage        schemes loaded per state, with rules, verified
     POST /admin/ingest    trigger re-crawl / re-load (X-Admin-Token)
     GET  /health          liveness, used to keep the free server warm
     GET  /metrics         usage counters for the free-tier watch
@@ -24,7 +26,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from backend.agent.flow import Agent, AgentConfig
-from backend.api.schemas import ChatRequest, EligibilityRequest, EligibilityResponse, IngestRequest, SearchRequest
+from backend.api.schemas import (CheckRequest, ChatRequest, EligibilityRequest, EligibilityResponse, IngestRequest,
+                                 SearchRequest)
 from backend.core import usage
 from backend.core.config import get_settings
 from backend.core.ratelimit import RateLimitMiddleware
@@ -71,7 +74,34 @@ def health() -> Dict[str, Any]:
 
 @app.get("/metrics")
 def metrics() -> Dict[str, Any]:
-    return usage.snapshot()
+    from backend.features.coverage import coverage
+    out = usage.snapshot()
+    try:
+        out["coverage"] = coverage(get_store())["total"]
+    except Exception:  # noqa: BLE001 - metrics must not fail on a DB blip
+        pass
+    return out
+
+
+@app.get("/coverage")
+def coverage_endpoint() -> Dict[str, Any]:
+    from backend.features.coverage import coverage
+    return coverage(get_store(), official_total=OFFICIAL_TOTAL)
+
+
+@app.post("/check")
+def check(req: CheckRequest) -> Dict[str, Any]:
+    from backend.agent.router import SchemeIndex
+    from backend.features.checker import check_message
+    store = get_store()
+    global _check_index
+    if _check_index is None or _check_index.store is not store:
+        _check_index = SchemeIndex(store)
+    return check_message(req.text, store, _check_index, req.lang)
+
+
+_check_index = None
+OFFICIAL_TOTAL = 5204   # myScheme search total, 28 Nov 2026 (ingest.scraper --list prints the current one)
 
 
 @app.post("/chat")
@@ -146,10 +176,35 @@ def eligibility(req: EligibilityRequest):
     items = []
     for v in verdicts[:req.limit]:
         s = by_id[v.scheme_id]
+        tags = s.get("tags") or {}
         items.append({**v.to_dict(), "source_url": s.get("source_url"), "last_checked": s.get("last_checked"),
-                      "verification": s.get("verification")})
+                      "verification": s.get("verification"), "benefit_amount": s.get("benefit_amount"),
+                      "documents_required": s.get("documents_required") or [],
+                      "apply_mode": tags.get("applicationMode") or [], "state": s.get("state")})
     return {"profile": profile, "counts": counts, "schemes": items,
-            "follow_up": pick_followup(verdicts, req.lang)}
+            "follow_up": pick_followup(verdicts, req.lang), "money": money_total(verdicts, by_id)}
+
+
+def money_total(verdicts, by_id) -> Dict[str, Any]:
+    """"You may be eligible for ₹X/year": stated cash benefits of eligible schemes (+ what "maybe" could add).
+
+    One scheme per name (the same scheme is sometimes listed twice). An estimate: the cards link the
+    official pages, and amounts are read from each scheme's benefits text.
+    """
+    def total(kind):
+        seen, amt, n = set(), 0, 0
+        for v in verdicts:
+            s = by_id[v.scheme_id]
+            key = s["name"].lower()
+            if v.verdict == kind and s.get("benefit_amount") and key not in seen:
+                seen.add(key)
+                amt += int(s["benefit_amount"])
+                n += 1
+        return amt, n
+    eligible, n_e = total("eligible")
+    maybe, n_m = total("maybe")
+    return {"eligible_total": eligible, "eligible_schemes": n_e, "maybe_total": maybe, "maybe_schemes": n_m,
+            "currency": "INR", "note": "estimate from official benefit text; yearly where stated"}
 
 
 @app.post("/search")

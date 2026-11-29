@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
+import { DocumentReadiness, MoneyBanner } from "@/components/ResultExtras";
 import { formatDate, VerificationBadge } from "@/components/SchemeCard";
 import { eligibility } from "@/lib/api";
-import { FIELD_LABELS } from "@/lib/i18n";
+import { FIELD_LABELS, inr } from "@/lib/i18n";
 import { decodeProfile } from "@/lib/share";
 import type { EligibilityResponse, Verdict } from "@/lib/types";
 
@@ -47,6 +48,8 @@ function Result() {
       </div>
       {error && <p className="card text-rose-800">{t.errNetwork}</p>}
       {!data && !error && <p className="animate-pulse text-stone-500">{t.thinking}</p>}
+      {data && <MoneyBanner money={data.money} />}
+      {data && <DocumentReadiness schemes={data.schemes} />}
       {data && ORDER.filter((v) => v !== "no").map((v) => {
         // the same scheme can be listed under several slugs: show each name once
         const seen = new Set<string>();
@@ -62,7 +65,9 @@ function Result() {
             <h2 className="font-semibold">{t[v]} ({items.length})</h2>
             {items.slice(0, 20).map((s) => (
               <Link key={s.slug} href={`/scheme/${encodeURIComponent(s.slug)}`} className="card block hover:border-emerald-400">
-                <p className="font-medium">{s.name}</p>
+                <p className="font-medium">{s.name}
+                  {s.benefit_amount ? <span className="ml-2 text-sm font-semibold text-emerald-800">≈ {inr(s.benefit_amount, lang)}</span> : null}
+                </p>
                 {s.reasons.length > 0 && <p className="text-sm text-stone-600">{s.reasons.join(" · ")}</p>}
                 {s.missing.length > 0 && (
                   <p className="text-sm text-amber-800">{t.missingInfo}: {s.missing.map((m) => FIELD_LABELS[m]?.[lang] ?? m).join(", ")}</p>

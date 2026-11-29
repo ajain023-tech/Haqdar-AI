@@ -17,10 +17,31 @@ from backend.providers.llm import LLM, get_llm
 from scripts.load_hf_dataset import bootstrap_criteria
 
 OCCUPATIONS = ["farmer", "student", "street_vendor", "labourer", "artisan", "entrepreneur", "unemployed",
-               "fisherman", "construction_worker", "weaver", "salaried", "self_employed"]
+               "fisherman", "construction_worker", "weaver", "salaried", "self_employed", "artist",
+               "sportsperson", "ex_serviceman", "journalist", "safai_karamchari", "teacher", "health_worker",
+               "lawyer", "dairy_farmer"]
 CATEGORIES = ["SC", "ST", "OBC", "General", "EWS", "Minority"]
+MARITAL = ["never_married", "married", "widowed", "divorced", "separated"]
 KEYS = ["states", "age", "gender", "occupation", "land_acres", "annual_income", "social_category",
-        "disability", "bpl"]
+        "disability", "bpl", "marital_status", "residence", "minority"]
+
+# myScheme facet value -> our vocabulary (ingest.scraper.list_tags collects the facets)
+TAG_OCCUPATION = {
+    "Farmer": "farmer", "Dairy Farmer": "dairy_farmer", "Construction Worker": "construction_worker",
+    "Unorganized Worker": "labourer", "Organized Worker": "salaried", "Fishermen": "fisherman",
+    "Artists": "artist", "Artisans, Spinners & Weavers": "artisan", "Khadi Artisan": "artisan",
+    "Coir Worker": "artisan", "Student": "student", "Sportsperson": "sportsperson",
+    "Ex Servicemen": "ex_serviceman", "Journalist": "journalist", "Safai Karamchari": "safai_karamchari",
+    "Teacher / Faculty": "teacher", "Street Vendor": "street_vendor", "Health Worker": "health_worker",
+    "Lawyer / Law Graduate / Advocate": "lawyer",
+}
+TAG_EMPLOYMENT = {"Unemployed": "unemployed", "Self-Employed/ Entrepreneur": "self_employed"}
+TAG_CASTE = {"Scheduled Caste (SC)": "SC", "Scheduled Tribe (ST)": "ST", "Other Backward Class (OBC)": "OBC",
+             "General": "General", "Particularly Vulnerable Tribal Group (PVTG)": "ST",
+             "De-Notified, Nomadic, and Semi-Nomadic (DNT) communities": "OBC"}
+TAG_MARITAL = {"Never Married": "never_married", "Married": "married", "Widowed": "widowed",
+               "Divorced": "divorced", "Separated": "separated"}
+NO_AGE_LIMIT = (0, 100)
 
 PROMPT = """You convert Indian government scheme eligibility rules into JSON for a rule engine.
 Use ONLY conditions the text states. Use null when the text sets no condition on that field.
@@ -35,6 +56,9 @@ Fields:
 - social_category: list from {categories}, or null
 - disability: true if only for persons with disability, else null
 - bpl: true if only for BPL / below-poverty-line households, else null
+- marital_status: list from {marital}, or null (e.g. ["widowed"] for a widow pension)
+- residence: "rural" | "urban" | null
+- minority: true if only for religious minorities, else null
 
 Scheme state: {state}
 Eligibility:
@@ -44,6 +68,25 @@ Exclusions:
 {exclusions}
 
 Return only the JSON object."""
+
+BATCH_PROMPT = """You convert Indian government scheme eligibility rules into JSON for a rule engine.
+Use ONLY conditions each text states. Use null when a text sets no condition on that field.
+
+Fields for every scheme:
+- age: {{"min": int|null, "max": int|null}} in years, or null
+- gender: "male" | "female" | "any"
+- occupation: list from {occupations}, or null
+- land_acres: {{"min": number|null, "max": number|null}} (convert hectares x 2.47), or null
+- annual_income: {{"min": int|null, "max": int|null}} family income in rupees per year (1 lakh = 100000), or null
+- social_category: list from {categories}, or null
+- disability, bpl, minority: true if only for that group, else null
+- marital_status: list from {marital}, or null
+- residence: "rural" | "urban" | null
+- benefit_amount: the main cash benefit in rupees PER YEAR as an int (one-time amounts as they are), or null
+
+{schemes}
+
+Return one JSON object keyed by scheme id: {{"<id>": {{...fields}}, ...}}. Only the JSON."""
 
 
 def _range(v: Any) -> Optional[Dict[str, Any]]:
@@ -86,6 +129,9 @@ def normalise(raw: Dict[str, Any], state: str) -> Dict[str, Any]:
         "social_category": _choices(raw.get("social_category"), CATEGORIES),
         "disability": True if raw.get("disability") is True else None,
         "bpl": True if raw.get("bpl") is True else None,
+        "marital_status": _choices(raw.get("marital_status"), MARITAL),
+        "residence": raw.get("residence") if raw.get("residence") in ("rural", "urban") else None,
+        "minority": True if raw.get("minority") is True else None,
     }
 
 
@@ -97,13 +143,110 @@ def extract_criteria(sections: Dict[str, str], state: str = "ALL", llm: Optional
     if llm.is_fake or not elig:
         return {**fallback, "_extracted_by": "regex"}
     try:
-        data = llm.complete_json(PROMPT.format(occupations=OCCUPATIONS, categories=CATEGORIES, state=state,
+        data = llm.complete_json(PROMPT.format(occupations=OCCUPATIONS, categories=CATEGORIES, marital=MARITAL,
+                                               state=state,
                                                eligibility=elig, exclusions=(sections.get("exclusions") or "")[:1500]))
         if isinstance(data, dict):
             return {**normalise(data, state), "_extracted_by": "llm"}
     except Exception:  # noqa: BLE001 - regex result still stands
         pass
     return {**fallback, "_extracted_by": "regex"}
+
+
+def criteria_from_tags(tags: Dict[str, List[str]], age_filter: Optional[Dict[str, Any]], state: str) -> Dict[str, Any]:
+    """myScheme's own eligibility tags (+ the listing's age ranges) -> criteria. Free and official.
+
+    A facet the scheme isn't tagged with means "no condition". Age: the widest range across the
+    listing's per-group ranges; 0-100 means no age limit.
+    """
+    tags = tags or {}
+    c: Dict[str, Any] = {k: None for k in KEYS}
+    c["states"] = [state] if state != "ALL" else ["ALL"]
+    genders = set(tags.get("gender") or [])
+    c["gender"] = "female" if genders == {"Female"} else ("male" if genders == {"Male"} else "any")
+    occ = [TAG_OCCUPATION[v] for v in tags.get("occupation") or [] if v in TAG_OCCUPATION]
+    occ += [TAG_EMPLOYMENT[v] for v in tags.get("employmentStatus") or [] if v in TAG_EMPLOYMENT]
+    if "Yes" in (tags.get("isStudent") or []) and "student" not in occ:
+        occ.append("student")
+    c["occupation"] = list(dict.fromkeys(occ)) or None
+    cats = [TAG_CASTE[v] for v in tags.get("caste") or [] if v in TAG_CASTE]
+    c["social_category"] = list(dict.fromkeys(cats)) or None
+    if "Yes" in (tags.get("minority") or []) and not c["social_category"]:
+        c["minority"] = True
+    if "Yes" in (tags.get("disability") or []):
+        c["disability"] = True
+    if "Yes" in (tags.get("isBpl") or []):
+        c["bpl"] = True
+    marital = [TAG_MARITAL[v] for v in tags.get("maritalStatus") or [] if v in TAG_MARITAL]
+    c["marital_status"] = marital or None
+    res = set(tags.get("residence") or [])
+    c["residence"] = "rural" if res == {"Rural"} else ("urban" if res == {"Urban"} else None)
+    c["age"] = _age_from_listing(age_filter)
+    return c
+
+
+def _age_from_listing(age_filter: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not isinstance(age_filter, dict) or not age_filter:
+        return None
+    lows = [r.get("gte") for r in age_filter.values() if isinstance(r, dict) and isinstance(r.get("gte"), (int, float))]
+    highs = [r.get("lte") for r in age_filter.values() if isinstance(r, dict) and isinstance(r.get("lte"), (int, float))]
+    lo = min(lows) if lows else None
+    hi = max(highs) if highs else None
+    out = {}
+    if lo is not None and lo > NO_AGE_LIMIT[0]:
+        out["min"] = int(lo)
+    if hi is not None and hi < NO_AGE_LIMIT[1]:
+        out["max"] = int(hi)
+    return out or None
+
+
+def merge_criteria(official: Dict[str, Any], extracted: Dict[str, Any]) -> Dict[str, Any]:
+    """Official tags win on the fields they set; text extraction fills the rest (income, land, ...)."""
+    out = dict(extracted or {})
+    for k, v in (official or {}).items():
+        if k == "gender" and v == "any":
+            out.setdefault("gender", "any")
+            continue
+        if v not in (None, [], {}):
+            out[k] = v
+    return out
+
+
+def extract_criteria_batch(items: List[Dict[str, Any]], llm: Optional[LLM] = None,
+                           size: int = 5) -> Dict[str, Dict[str, Any]]:
+    """Several schemes per LLM call (5 by default: 5,000 schemes = 1,000 calls, inside the free tier).
+
+    items = [{"slug", "state", "eligibility", "exclusions", "benefits"}] -> {slug: criteria (+ benefit_amount)}.
+    Schemes the call drops fall back to the regex bootstrap.
+    """
+    llm = llm or get_llm()
+    out: Dict[str, Dict[str, Any]] = {}
+    for i in range(0, len(items), size):
+        group = items[i:i + size]
+        if not llm.is_fake:
+            blocks = []
+            for n, it in enumerate(group, 1):
+                blocks.append(f"### id {n} (state: {it.get('state') or 'ALL'})\nEligibility: "
+                              f"{(it.get('eligibility') or '')[:2500]}\nExclusions: {(it.get('exclusions') or '')[:600]}"
+                              f"\nBenefits: {(it.get('benefits') or '')[:600]}")
+            try:
+                data = llm.complete_json(BATCH_PROMPT.format(occupations=OCCUPATIONS, categories=CATEGORIES,
+                                                             marital=MARITAL, schemes="\n\n".join(blocks)))
+            except Exception:  # noqa: BLE001
+                data = None
+            if isinstance(data, dict):
+                for n, it in enumerate(group, 1):
+                    raw = data.get(str(n)) or data.get(n)
+                    if isinstance(raw, dict):
+                        crit = normalise(raw, it.get("state") or "ALL")
+                        amt = raw.get("benefit_amount")
+                        crit["_benefit_amount"] = int(amt) if isinstance(amt, (int, float)) and 0 < amt < 1e8 else None
+                        out[it["slug"]] = {**crit, "_extracted_by": "llm"}
+        for it in group:
+            if it["slug"] not in out:
+                secs = {"eligibility": it.get("eligibility") or "", "exclusions": it.get("exclusions") or ""}
+                out[it["slug"]] = {**bootstrap_criteria(secs, it.get("state") or "ALL"), "_extracted_by": "regex"}
+    return out
 
 
 def diff_criteria(a: Dict[str, Any], b: Dict[str, Any]) -> List[str]:

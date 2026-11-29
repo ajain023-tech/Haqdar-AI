@@ -61,6 +61,9 @@ class Settings:
     embed_provider: str = "gemini"
     embed_model: str = "gemini-embedding-001"
     embed_dim: int = 768
+    embed_url: str = ""          # e5 query service (embed_space/), e.g. https://<user>-haqdar-models.hf.space
+    embed_token: str = ""
+    embed_column: str = "embedding"   # chunks column the provider's vectors live in
 
     reranker_url: str = ""
     reranker_token: str = ""
@@ -86,6 +89,8 @@ class Settings:
 def get_settings() -> Settings:
     _load_dotenv()
     key = _env("GEMINI_API_KEY")
+    provider = _env("EMBED_PROVIDER", "gemini" if key else "hash")
+    e5 = provider == "e5"
     return Settings(
         database_url=normalize_dsn(_env("DATABASE_URL")),
         redis_url=_env("REDIS_URL"),
@@ -96,9 +101,13 @@ def get_settings() -> Settings:
         llm_model=_env("LLM_MODEL", "gemini-3.5-flash-lite"),
         llm_fast_model=_env("LLM_FAST_MODEL", "gemini-3.5-flash-lite"),
         llm_fallback_model=_env("LLM_FALLBACK_MODEL", "gemini-3.1-flash-lite"),
-        embed_provider=_env("EMBED_PROVIDER", "gemini" if key else "hash"),
-        embed_model=_env("EMBED_MODEL", "gemini-embedding-001"),
-        embed_dim=int(_env("EMBED_DIM", "768")),
+        embed_provider=provider,
+        # e5 has its own variables, so switching EMBED_PROVIDER never mixes Gemini's model/dims into it
+        embed_model=_env("E5_MODEL", "intfloat/multilingual-e5-small") if e5 else _env("EMBED_MODEL", "gemini-embedding-001"),
+        embed_dim=int(_env("E5_DIM", "384")) if e5 else int(_env("EMBED_DIM", "768")),
+        embed_url=_env("EMBED_URL"),
+        embed_token=_env("EMBED_TOKEN") or _env("RERANKER_TOKEN"),
+        embed_column=_env("EMBED_COLUMN", "embedding_e5" if e5 else "embedding"),
         reranker_url=_env("RERANKER_URL"),
         reranker_token=_env("RERANKER_TOKEN"),
         rerank_provider=_env("RERANK_PROVIDER", "space"),
