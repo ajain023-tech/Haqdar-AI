@@ -16,6 +16,28 @@ from typing import Any, Dict, List, Optional
 from backend.rag.store import Store
 from backend.rules import evaluate
 
+MONEY_CAP = 200_000   # ₹/year; bigger stated amounts are loans, project costs or prizes, not a personal benefit
+MIN_MATCHED = 2       # only schemes confirmed on at least this many checked conditions count toward a total
+CASH_TYPES = {"Cash", "Composite"}
+
+
+def countable_amount(scheme: Dict[str, Any], verdict: Any) -> int:
+    """Rupees this scheme adds to a "you may get ₹X/year" total, or 0.
+
+    Conservative on purpose: eligible on >= MIN_MATCHED checked conditions (a scheme whose only rule is an
+    age range is "eligible" for nearly everyone), a cash benefit, at most MONEY_CAP, and still open.
+    """
+    amt = scheme.get("benefit_amount")
+    if not amt or getattr(verdict, "verdict", None) != "eligible" or len(getattr(verdict, "reasons", [])) < MIN_MATCHED:
+        return 0
+    kinds = set((scheme.get("tags") or {}).get("benefitTypes") or [])
+    if kinds and not kinds & CASH_TYPES:
+        return 0
+    if int(amt) > MONEY_CAP or closing(scheme).get("closed"):
+        return 0
+    return int(amt)
+
+
 SHARED_FIELDS = ("state", "annual_income", "bpl", "residence", "social_category", "minority", "land_acres")
 MAX_MEMBERS = 10
 MAX_BATCH = 100
@@ -49,7 +71,7 @@ def _summary(profile: Dict[str, Any], schemes: List[Dict[str, Any]], lang: str, 
                 "documents_required": s.get("documents_required") or [], **closing(s)}
         if v.verdict == "eligible":
             eligible.append(item)
-            total += int(s.get("benefit_amount") or 0)
+            total += countable_amount(s, v)
         else:
             maybe.append(item)
     return {"eligible": eligible[:top], "maybe": maybe[:top], "counts": {"eligible": len(eligible), "maybe": len(maybe)},

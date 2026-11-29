@@ -66,3 +66,15 @@ def test_grievance_draft_en_hi(store):
     r = TestClient(app).post("/grievance", json={"slug": "pmuy", "issue": "delayed"})
     assert r.status_code == 200 and "Delay" in r.json()["subject"]
     assert TestClient(app).post("/grievance", json={"slug": "nope"}).status_code == 404
+
+
+def test_money_rule_is_conservative():
+    from types import SimpleNamespace as V
+    from backend.features.household import countable_amount
+    ok = V(verdict="eligible", reasons=["age ok", "income ok"])
+    assert countable_amount({"benefit_amount": 6000, "tags": {"benefitTypes": ["Cash"]}}, ok) == 6000
+    assert countable_amount({"benefit_amount": 6000}, V(verdict="eligible", reasons=["age ok"])) == 0   # one rule
+    assert countable_amount({"benefit_amount": 1_000_000}, ok) == 0                                      # loan-sized
+    assert countable_amount({"benefit_amount": 6000, "tags": {"benefitTypes": ["In Kind"]}}, ok) == 0
+    assert countable_amount({"benefit_amount": 6000, "tags": {"closeDate": ["2020-01-01"]}}, ok) == 0
+    assert countable_amount({"benefit_amount": 6000}, V(verdict="maybe", reasons=["a", "b"])) == 0

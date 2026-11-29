@@ -7,7 +7,10 @@ Criteria JSON (null = no condition):
     social_category[], disability, bpl, marital_status[], residence (rural|urban), minority
 A required field missing from the profile makes the scheme "maybe" and is listed in `missing`
 (the follow-up picker asks for it). A scheme with no conditions at all is "maybe", never "eligible":
-its criteria simply haven't been extracted yet. Reasons come back in the user's language.
+its criteria simply haven't been extracted yet. Matching only age and/or state is also "maybe": nearly
+everyone passes those, so "eligible" needs at least one specific condition (gender, work, category,
+income, land, BPL, disability, marital status, residence, minority) to be confirmed, unless the scheme's
+criteria were written or verified by a person (then an age band can be the whole rule). Reasons come back in the user's language.
 """
 from __future__ import annotations
 
@@ -35,6 +38,7 @@ T = {
         "within": "{label} {v} is within the limit", "gender_only": "only for {v} applicants",
         "gender_ok": "{v} applicant", "one_of": "{label} must be {v}", "is": "{label}: {v}",
         "flag_only": "only for {v}", "flag_ok": "{v}", "no_rules": "eligibility rules not extracted yet; check the official page",
+        "general_only": "only general conditions (age / state) could be checked; read the official rules",
         "age": "Age", "annual_income": "Family income ₹", "land_acres": "Land (acres)", "occupation": "occupation",
         "social_category": "category", "disability": "persons with disability", "bpl": "BPL households",
         "female": "female", "male": "male",
@@ -48,6 +52,7 @@ T = {
         "within": "{label} {v} सीमा के अंदर है", "gender_only": "सिर्फ़ {v} आवेदकों के लिए",
         "gender_ok": "{v} आवेदक", "one_of": "{label} {v} होना चाहिए", "is": "{label}: {v}",
         "flag_only": "सिर्फ़ {v} के लिए", "flag_ok": "{v}", "no_rules": "पात्रता नियम अभी दर्ज नहीं हैं; आधिकारिक पेज देखें",
+        "general_only": "सिर्फ़ सामान्य शर्तें (उम्र / राज्य) जाँची जा सकीं; आधिकारिक नियम पढ़ें",
         "age": "उम्र", "annual_income": "पारिवारिक आय ₹", "land_acres": "ज़मीन (एकड़)", "occupation": "पेशा",
         "social_category": "वर्ग", "disability": "दिव्यांग व्यक्तियों", "bpl": "बीपीएल परिवारों",
         "female": "महिला", "male": "पुरुष",
@@ -61,6 +66,7 @@ T = {
         "within": "{label} {v} limit ke andar hai", "gender_only": "sirf {v} applicants ke liye",
         "gender_ok": "{v} applicant", "one_of": "{label} {v} hona chahiye", "is": "{label}: {v}",
         "flag_only": "sirf {v} ke liye", "flag_ok": "{v}", "no_rules": "eligibility rules abhi extract nahi hue; official page dekhein",
+        "general_only": "sirf general shartein (umar / state) check ho payin; official rules padhein",
         "age": "Umar", "annual_income": "Family income ₹", "land_acres": "Zameen (acre)", "occupation": "kaam",
         "social_category": "category", "disability": "divyang logon", "bpl": "BPL parivaron",
         "female": "mahila", "male": "purush",
@@ -99,6 +105,11 @@ def _occupations(value: Any) -> set:
     return vals
 
 
+def _human_criteria(scheme: Dict[str, Any]) -> bool:
+    c = scheme.get("criteria") or {}
+    return scheme.get("verification") == "verified" or c.get("_extracted_by") == "manual-draft"
+
+
 def evaluate_one(profile: Dict[str, Any], scheme: Dict[str, Any], lang: str = "en") -> Verdict:
     t = T.get(lang, T["en"])
     c = scheme.get("criteria") or {}
@@ -106,6 +117,7 @@ def evaluate_one(profile: Dict[str, Any], scheme: Dict[str, Any], lang: str = "e
                 also_check=list(c.get("_not_expressible") or []))
     fails: List[str] = []
     ok: List[str] = []
+    general = 0   # matches on age / state only: true of most people, so not enough for "eligible"
 
     # Both sides through the same alias map, so "J&K" vs "Jammu And Kashmir" can't silently turn into "no".
     states = [normalise_state(x) for x in (c.get("states") or ["ALL"])]
@@ -133,6 +145,7 @@ def evaluate_one(profile: Dict[str, Any], scheme: Dict[str, Any], lang: str = "e
             fails.append(t["above_max"].format(label=t[key], v=_fmt(val), lim=_fmt(hi)))
         else:
             ok.append(t["within"].format(label=t[key], v=_fmt(val)))
+            general += key == "age"
 
     gender = c.get("gender") or "any"
     if gender in ("male", "female"):
@@ -196,6 +209,10 @@ def evaluate_one(profile: Dict[str, Any], scheme: Dict[str, Any], lang: str = "e
         v.verdict, v.reasons = "maybe", ok
     elif not ok:
         v.verdict, v.reasons = "maybe", [t["no_rules"]]
+    elif general == len(ok) and not _human_criteria(scheme):
+        # Machine-extracted rules that only bound age / state: likely incomplete. Rules a person wrote or
+        # verified are trusted (for PMJJBY / PMSBY / APY the age band really is the whole rule).
+        v.verdict, v.reasons = "maybe", ok + [t["general_only"]]
     else:
         v.reasons = ok
     return v
