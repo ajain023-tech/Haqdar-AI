@@ -81,6 +81,8 @@ CREATE INDEX IF NOT EXISTS chunks_embedding_e5_hnsw ON chunks USING hnsw (embedd
 -- Eligibility tags myScheme itself publishes (gender, caste, occupation, application mode, ...) + listing data.
 ALTER TABLE schemes ADD COLUMN IF NOT EXISTS tags jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE schemes ADD COLUMN IF NOT EXISTS benefit_amount int;     -- rupees per year, when the text states one
+-- English eligibility / exclusions / application text, for apply steps and "official rule" evidence
+ALTER TABLE schemes ADD COLUMN IF NOT EXISTS sections jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 -- Indexes: HNSW on embedding, GIN on tsv and criteria, B-tree on state and status.
 CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops);

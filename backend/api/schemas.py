@@ -87,6 +87,8 @@ class EligibilityItem(BaseModel):
     documents_required: List[str] = []
     apply_mode: List[str] = []
     state: Optional[str] = None
+    category: Optional[str] = None
+    nearest: Optional[Dict[str, Any]] = None
 
 
 class EligibilityResponse(BaseModel):

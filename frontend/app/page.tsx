@@ -5,7 +5,7 @@ import { usePrefs } from "@/components/Prefs";
 import { UpdatesPanel } from "@/components/UpdatesPanel";
 import { ListenButton, VoiceInput } from "@/components/VoiceInput";
 import { ApiError, chat } from "@/lib/api";
-import { encodeProfile } from "@/lib/share";
+import { encodeProfile, loadProfile } from "@/lib/share";
 import type { ChatFinal, Profile } from "@/lib/types";
 
 interface Msg {
@@ -99,12 +99,18 @@ export default function Home() {
   }
 
   const hasProfile = Object.keys(profile).length > 0;
+  const [savedLink, setSavedLink] = useState<string | null>(null);
+  useEffect(() => {
+    const p = loadProfile();
+    if (p && Object.keys(p).length) setSavedLink(`/result?p=${encodeProfile(p)}&l=${lang}`);
+  }, [lang]);
 
   return (
     <div className="flex flex-col gap-4 pb-36">
       {msgs.length === 0 && (
         <section className="space-y-4">
           <p className="text-lg text-stone-700">{t.subtitle}</p>
+          {savedLink && <a href={savedLink} className="btn-primary">{t.useSaved} →</a>}
           <div className="flex flex-col gap-2">
             {t.examples.map((ex) => (
               <button key={ex} type="button" onClick={() => send(ex)} className="btn-secondary justify-start text-left">

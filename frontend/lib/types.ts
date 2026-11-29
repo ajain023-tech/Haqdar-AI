@@ -98,6 +98,8 @@ export interface EligibilityItem {
   documents_required?: string[];
   apply_mode?: string[];
   state?: string | null;
+  category?: string | null;
+  nearest?: { slug: string; name: string; verdict: Verdict } | null;
 }
 
 export interface Money {
@@ -155,6 +157,12 @@ export interface SchemeDetail {
   pdf_url?: string | null;
   last_checked: string | null;
   data_credit?: string;
+  apply_steps?: { mode: string; steps: string[] }[];
+  eligibility_text?: string | null;
+  exclusions_text?: string | null;
+  evidence?: Record<string, string>;
+  apply_mode?: string[];
+  benefit_amount?: number | null;
 }
 
 export interface UpdateRow {

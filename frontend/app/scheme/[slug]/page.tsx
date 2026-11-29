@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
 import { formatDate, VerificationBadge } from "@/components/SchemeCard";
 import { scheme as fetchScheme } from "@/lib/api";
+import { FIELD_LABELS } from "@/lib/i18n";
 import type { SchemeDetail } from "@/lib/types";
 
 export default function SchemePage() {
@@ -55,6 +56,41 @@ export default function SchemePage() {
       </header>
 
       {s.benefits && <p className="card text-stone-800">{s.benefits}</p>}
+
+      {s.evidence && Object.keys(s.evidence).length > 0 && (
+        <section className="card space-y-2">
+          <h2 className="font-semibold">{t.officialRules}</h2>
+          <ul className="space-y-2 text-sm">
+            {Object.entries(s.evidence).map(([field, sentence]) => (
+              <li key={field}>
+                <span className="mr-1 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-900">
+                  {field === "states" ? (lang === "hi" ? "राज्य" : "State") : FIELD_LABELS[field]?.[lang] ?? field}
+                </span>
+                <q className="text-stone-700">{sentence}</q>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-stone-500">{s.data_credit ?? t.credit}</p>
+        </section>
+      )}
+
+      {s.apply_steps && s.apply_steps.length > 0 && (
+        <section className="card space-y-3">
+          <h2 className="font-semibold">{t.howToApply}</h2>
+          {s.apply_steps.map((part, i) => (
+            <div key={i}>
+              {part.mode && (
+                <p className="text-sm font-medium text-stone-700">
+                  {part.mode.startsWith("Online") ? t.onlineApply : t.offlineApply}{part.mode.includes("CSC") ? " (CSC)" : ""}
+                </p>
+              )}
+              <ol className="ml-5 mt-1 list-decimal space-y-1 text-sm">
+                {part.steps.map((st, j) => <li key={j}>{st}</li>)}
+              </ol>
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="card">
         <div className="flex items-baseline justify-between">

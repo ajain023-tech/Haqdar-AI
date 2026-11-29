@@ -9,6 +9,10 @@ only explains the result and must cite a retrieved chunk for every claim, so it 
 > Unofficial assistant. Final eligibility is decided by the department; apply via the official link.
 > **Data: myScheme.gov.in, Govt. of India.**
 
+**Coverage:** every scheme on myScheme.gov.in, central + all 28 states and 8 union territories (5,204 listed,
+28 Nov 2026), with eligibility rules from myScheme's own published filters. Live counts per state:
+[`/coverage`](https://haqdar-api.vercel.app/coverage). Everything runs on free tiers.
+
 **Live:** app **https://haqdar-ai-two.vercel.app** · API **https://haqdar-api.vercel.app/health**
 (free tiers: answers take ~10–20 s, and the first request after idle is slower while the server wakes up).
 
@@ -53,7 +57,7 @@ flowchart LR
 | --- | --- | --- |
 | API | FastAPI on Render free | [backend/api/main.py](backend/api/main.py), [render.yaml](render.yaml) |
 | Database | Postgres + pgvector + full-text (Supabase / Neon) | [db/schema.sql](db/schema.sql), [backend/rag/store.py](backend/rag/store.py) |
-| Embeddings | Gemini `gemini-embedding-001` @ 768 dims | [backend/providers/embeddings.py](backend/providers/embeddings.py) |
+| Embeddings | `intfloat/multilingual-e5-small` (384 dims, Hindi + English), free and self-hosted: documents embedded with sentence-transformers, queries in-process with the int8 ONNX copy (cosine 0.997). Gemini `gemini-embedding-001` remains as `EMBED_PROVIDER=gemini` | [backend/providers/embeddings.py](backend/providers/embeddings.py) |
 | Reranker | bge-reranker-v2-m3 on a free HF Space; Gemini, then lexical fallback | [reranker_space/](reranker_space/), [backend/providers/reranker.py](backend/providers/reranker.py) |
 | LLM | Gemini Flash behind a provider interface | [backend/providers/llm.py](backend/providers/llm.py) |
 | Agent | Plain Python state machine | [backend/agent/flow.py](backend/agent/flow.py) |
@@ -106,17 +110,25 @@ python -m scripts.load_hf_dataset --state "Uttar Pradesh" --limit 250 --dump dat
 python -m scripts.load_hf_dataset --from-jsonl data/hf_up.jsonl     # re-index a parsed dump
 ```
 
-**Own scraper (Person B).** [ingest/](ingest/) loads public myScheme scheme pages in headless Chromium, keeps
-the JSON each page fetches while rendering (details, documents, FAQs) plus the rendered text, and caches the raw
-copy with `source_url` and fetch time. It parses fields, extracts criteria (Gemini; regex offline) and indexes
-through the same `index_scheme`. myScheme throttles fast crawls, so it goes one page every 3 s, backs off, and stops
-after 5 errors in a row, keeping what it has (see [docs/day1-decisions.md](docs/day1-decisions.md)).
+**Own scraper (Person B).** [ingest/](ingest/) discovers every scheme from myScheme's public search listing
+(the JSON the /search page loads; `data/all_slugs.jsonl`), then fetches each scheme's public JSON (details,
+documents, FAQs) over plain HTTP, one request per second, ~3 s per scheme, cached in `data/raw/myscheme/` with
+`source_url` and fetch time (`--mode render` keeps the old headless-Chromium path). It backs off on errors and stops
+after 5 in a row, keeping what it has (see [docs/day1-decisions.md](docs/day1-decisions.md)).
+
+**Criteria for free.** `--tags` pages through the listing once per facet value (~100 requests) and records the
+eligibility filters myScheme itself publishes per scheme: gender, caste, occupation, marital status, rural/urban,
+BPL, disability, minority, student, application mode. [ingest/criteria.py](ingest/criteria.py) turns them into
+rules (`criteria_from_tags`) with no LLM call; the text fills income and land limits
+([ingest/criteria_batch.py](ingest/criteria_batch.py): 5 schemes per LLM call, resumable).
 
 ```bash
-pip install -r ingest/requirements.txt && python -m playwright install chromium
-python -m ingest.scraper --discover --limit 250   # sitemap + seed list -> data/raw/myscheme/
-python -m ingest.refresh                          # daily job: diff, re-extract changed, inactive/stale, change log
-python -m ingest.refresh --offline                # re-process cached pages only
+python -m ingest.scraper --list-only              # every scheme -> data/all_slugs.jsonl, counts per state
+python -m ingest.scraper --tags                   # official eligibility tags -> data/scheme_tags.json
+python -m ingest.scraper --discover               # fetch every scheme's JSON -> data/raw/myscheme/ (~4.5 h)
+EMBED_PROVIDER=e5 python -m ingest.refresh --offline   # parse + criteria + free e5 embeddings -> database
+python -m ingest.criteria_batch --max-calls 200   # income / land limits + benefit amounts, 5 schemes per call
+python -m ingest.refresh                          # full job: diff, re-extract changed, inactive/stale, change log
 python -m ingest.verify apply-drafts              # load hand-drafted criteria (ingest/criteria_drafts.json)
 python -m ingest.verify export --top 50           # checklist for hand verification against guideline PDFs
 python -m ingest.verify import verification/checklist.csv
@@ -143,6 +155,8 @@ and `GEMINI_API_KEY` secrets). Scheme status: **verified** = checked by hand aga
 | GET | `/schemes/{slug}` | scheme detail, documents, source, last checked, verification |
 | GET | `/updates` | recent change log ("3 updated, 1 new") |
 | POST | `/admin/ingest` | trigger a load / re-crawl (`X-Admin-Token`); `GET` shows the last run |
+| POST | `/check` | fake-scheme checker: `{"text", "lang"}` -> `verdict` (official / similar / not_found), `matches[]`, `red_flags[]`, `advice` |
+| GET | `/coverage` | schemes per state: loaded, with checkable rules, verified, stale, with a benefit amount |
 | GET | `/health` | liveness + DB check, used by the keep-warm ping |
 | GET | `/metrics` | LLM / embedding usage counters and estimated cost per 1,000 queries |
 
@@ -158,12 +172,18 @@ SSE events, in order:
 | `final` | `answer {text, lang, citations[], refused, disclaimer}`, `schemes[]` (cards), `follow_up {field, question, affects, options?}`, `self_check`, `retrieval`, `timings_ms`, `cached` |
 | `error` | `detail` |
 
-Scheme card: `slug, name, state, category, verdict, reasons[], missing[], also_check[], benefits, documents_required[], source_url, last_checked, verification`.
+Scheme card: `slug, name, state, category, verdict, reasons[], missing[], also_check[], benefits, benefit_amount, apply_mode[], documents_required[], source_url, last_checked, verification`.
+
+`/eligibility` also returns `money {eligible_total, eligible_schemes, maybe_total, maybe_schemes}` (yearly ₹ from
+each scheme's benefit text, an estimate) and, for each ruled-out scheme, `nearest`: the closest scheme in the same
+category the user does qualify for. `/schemes/{slug}` adds `apply_steps[]` (online / offline, numbered),
+`evidence` (the official eligibility sentence behind each rule) and `apply_mode[]`.
 
 Citation: `n, slug, name, section, source_url, last_checked, verification, snippet`.
 
 Profile fields (the only personal data accepted, stored or sent to the LLM): `state, age, gender, occupation,
-annual_income, land_acres, social_category, disability, bpl`. Names, phone numbers and Aadhaar are dropped.
+annual_income, land_acres, social_category, disability, bpl, marital_status, residence, minority`. Names, phone
+numbers and Aadhaar are dropped.
 
 ---
 
@@ -241,7 +261,7 @@ The live setup is two Vercel projects (API + frontend) on free tiers:
 | Database | Supabase (Postgres 17 + pgvector), **Session pooler** URL | the direct `db.<ref>.supabase.co` host is IPv6-only |
 | Cache + rate limit | Upstash Redis via its REST API (`UPSTASH_REDIS_REST_URL` / `_TOKEN`) | `REDIS_URL` also works |
 | LLM | Gemini `gemini-3.5-flash-lite` for everything, `gemini-3.1-flash-lite` as fallback | measured free tier (27 Nov 2026): flash-lite 15 requests/min; `gemini-3.5-flash` only 5/min and **20/day**, so it isn't used |
-| Embeddings | `gemini-embedding-001` @ 768 dims | free tier: 100 texts/min and **1,000/day**. Over the cap, chunks are saved without vectors (keyword search still works) and `scripts/backfill_embeddings.py` / the nightly job fills them in |
+| Embeddings | `multilingual-e5-small` (`EMBED_PROVIDER=e5`, `E5_BACKEND=onnx` on the API) | free: no quota. Documents are embedded on the nightly runner (or locally); the API embeds queries in-process (~10 ms; the 118 MB model downloads at cold start, so keep-warm also sends one search). Gemini embeddings (1,000 texts/day free) remain as a fallback provider |
 | Reranker | Gemini (flash-lite) scores the top 20 | the bge Space needs Hugging Face PRO for Docker; `reranker_space/` is ready if you upgrade |
 | API | Vercel Python function ([api/index.py](api/index.py), [vercel.json](vercel.json)) | `render.yaml` + `Dockerfile` remain for Render/Docker hosting |
 | Frontend | Vercel, root directory `frontend` | `NEXT_PUBLIC_API_URL` = the API URL |

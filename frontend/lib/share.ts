@@ -3,7 +3,27 @@
 import type { Profile } from "./types";
 
 const FIELDS: (keyof Profile)[] = ["state", "age", "gender", "occupation", "annual_income", "land_acres",
-  "social_category", "disability", "bpl"];
+  "social_category", "disability", "bpl", "marital_status", "residence", "minority"];
+
+const SAVED_KEY = "haqdar.profile";
+
+/** The profile kept on this device only (no login, nothing sent anywhere until the user asks). */
+export function saveProfile(p: Profile): void {
+  localStorage.setItem(SAVED_KEY, JSON.stringify(clean(p as Record<string, unknown>)));
+}
+
+export function loadProfile(): Profile | null {
+  try {
+    const raw = localStorage.getItem(SAVED_KEY);
+    return raw ? clean(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetProfile(): void {
+  localStorage.removeItem(SAVED_KEY);
+}
 
 function clean(p: Record<string, unknown>): Profile {
   const out: Record<string, unknown> = {};
