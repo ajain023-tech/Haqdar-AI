@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
 import { DocumentReadiness, MoneyBanner } from "@/components/ResultExtras";
+import { SaveAndQr, WhatIf, WhyNot } from "@/components/ResultTools";
 import { formatDate, VerificationBadge } from "@/components/SchemeCard";
 import { eligibility } from "@/lib/api";
 import { FIELD_LABELS, inr } from "@/lib/i18n";
@@ -80,6 +81,9 @@ function Result() {
           </section>
         );
       })}
+      {data && <WhyNot schemes={data.schemes} />}
+      {data && <WhatIf profile={profile} base={data.schemes} />}
+      <SaveAndQr profile={profile} />
       <Link href="/" className="btn-secondary">← {t.back}</Link>
     </div>
   );

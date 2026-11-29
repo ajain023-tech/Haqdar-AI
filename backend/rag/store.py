@@ -25,7 +25,8 @@ _TOKEN = re.compile(r"[\wऀ-ॿ]+", re.UNICODE)
 
 SCHEME_FIELDS = ["slug", "name", "name_hi", "ministry", "state", "category", "benefits", "benefits_hi",
                  "documents_required", "criteria", "verification", "status", "source_url", "pdf_url",
-                 "content_hash", "tags", "benefit_amount"]
+                 "content_hash", "tags", "benefit_amount", "sections"]
+META_FIELDS = ("tags", "benefit_amount", "sections")   # can change without a content change
 
 
 def tokenize(text: str) -> List[str]:
@@ -90,6 +91,10 @@ class Store:
         raise NotImplementedError
 
     def set_benefit_amount(self, slug: str, amount: Optional[int]) -> bool:
+        raise NotImplementedError
+
+    def update_meta(self, slug: str, fields: Dict[str, Any]) -> bool:
+        """Set tags / benefit_amount / sections without touching content_hash or chunks."""
         raise NotImplementedError
 
     # --- chunks ---
@@ -227,6 +232,13 @@ class MemoryStore(Store):
         if not sid:
             return False
         self.schemes[sid]["benefit_amount"] = amount
+        return True
+
+    def update_meta(self, slug, fields):
+        sid = self.by_slug.get(slug)
+        if not sid:
+            return False
+        self.schemes[sid].update({k: v for k, v in fields.items() if k in META_FIELDS})
         return True
 
     # chunks
@@ -385,6 +397,7 @@ class PgStore(Store):
         vals["documents_required"] = vals["documents_required"] or []
         vals["criteria"] = Jsonb(vals["criteria"] or {})
         vals["tags"] = Jsonb(vals["tags"] or {})
+        vals["sections"] = Jsonb(vals["sections"] or {})
         vals["verification"] = vals["verification"] or "auto"
         vals["status"] = vals["status"] or "active"
         with self.pool.connection() as conn:
@@ -433,8 +446,20 @@ class PgStore(Store):
         cache[key] = (time.time(), rows)
         return [dict(r) for r in rows]
 
+    def _list_columns(self) -> str:
+        cols = self.__dict__.get("_cols")
+        if cols is None:
+            with self.pool.connection() as conn:
+                rows = conn.execute("SELECT column_name FROM information_schema.columns "
+                                    "WHERE table_name = 'schemes' AND table_schema = current_schema()").fetchall()
+            cols = ", ".join(r["column_name"] for r in rows if r["column_name"] != "sections") or "*"
+            self.__dict__["_cols"] = cols
+        return cols
+
     def _list_schemes(self, state=None, status="active"):
+        # Every column except the stored section text (large; only the detail page needs it).
         sql, args = "SELECT * FROM schemes WHERE status = %s", [status]
+        sql = sql.replace("SELECT *", "SELECT " + self._list_columns())
         if state:
             sql += " AND state IN ('ALL', %s)"
             args.append(state)
@@ -464,6 +489,18 @@ class PgStore(Store):
             cur = conn.execute("UPDATE schemes SET criteria = %s, updated_at = now() WHERE slug = %s",
                                (Jsonb(criteria), slug))
             return cur.rowcount > 0
+
+    def update_meta(self, slug, fields):
+        from psycopg.types.json import Jsonb
+        f = {k: v for k, v in fields.items() if k in META_FIELDS}
+        if not f:
+            return False
+        self.__dict__.pop("_list_cache", None)
+        sets = ", ".join(f"{k} = %({k})s" for k in f)
+        vals = {k: Jsonb(v or {}) if k in ("tags", "sections") else v for k, v in f.items()}
+        vals["slug"] = slug
+        with self.pool.connection() as conn:
+            return conn.execute(f"UPDATE schemes SET {sets} WHERE slug = %(slug)s", vals).rowcount > 0
 
     def set_benefit_amount(self, slug, amount):
         self.__dict__.pop("_list_cache", None)

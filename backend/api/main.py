@@ -180,9 +180,26 @@ def eligibility(req: EligibilityRequest):
         items.append({**v.to_dict(), "source_url": s.get("source_url"), "last_checked": s.get("last_checked"),
                       "verification": s.get("verification"), "benefit_amount": s.get("benefit_amount"),
                       "documents_required": s.get("documents_required") or [],
-                      "apply_mode": tags.get("applicationMode") or [], "state": s.get("state")})
+                      "apply_mode": tags.get("applicationMode") or [], "state": s.get("state"),
+                      "category": s.get("category")})
+    nearest_matches(items, verdicts, by_id)
     return {"profile": profile, "counts": counts, "schemes": items,
             "follow_up": pick_followup(verdicts, req.lang), "money": money_total(verdicts, by_id)}
+
+
+def nearest_matches(items, verdicts, by_id) -> None:
+    """"Why not" + nearest match: each ruled-out scheme gets the closest scheme in the same category the
+    user does qualify for (eligible first, then maybe). No dead ends."""
+    ok = [v for v in verdicts if v.verdict in ("eligible", "maybe")]
+    for it in items:
+        if it["verdict"] != "no":
+            continue
+        cat = it.get("category")
+        for v in sorted(ok, key=lambda v: v.verdict != "eligible"):
+            s = by_id[v.scheme_id]
+            if cat and s.get("category") == cat and s["name"].lower() != it["name"].lower():
+                it["nearest"] = {"slug": s["slug"], "name": s["name"], "verdict": v.verdict}
+                break
 
 
 def money_total(verdicts, by_id) -> Dict[str, Any]:
@@ -220,6 +237,13 @@ def scheme_detail(slug: str):
     if not s:
         raise HTTPException(404, "Scheme not found")
     s.pop("content_hash", None)
+    from backend.features.scheme_extras import apply_steps, evidence
+    secs = s.pop("sections", None) or {}
+    s["apply_steps"] = apply_steps(secs.get("application_process", ""))
+    s["eligibility_text"] = secs.get("eligibility")
+    s["exclusions_text"] = secs.get("exclusions")
+    s["evidence"] = evidence(s.get("criteria") or {}, secs.get("eligibility", ""))
+    s["apply_mode"] = (s.get("tags") or {}).get("applicationMode") or []
     s["data_credit"] = DATA_CREDIT
     return s
 

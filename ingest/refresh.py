@@ -59,6 +59,7 @@ def _parse_dt(v: Any) -> Optional[datetime]:
         return None
 
 
+KEPT_SECTIONS = ("eligibility", "exclusions", "application_process")   # stored on the scheme row
 # Per-scheme LLM criteria extraction during refresh. Off by default: at 5,000 schemes it would use the
 # whole free LLM quota; ingest/criteria_batch.py does it 5 schemes per call instead.
 CRITERIA_LLM = os.environ.get("CRITERIA_LLM", "0") == "1"
@@ -108,6 +109,8 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
     scheme = rec["scheme"]
     if STATE.lower() != "any" and scheme["state"] not in ("ALL", normalise_state(STATE)):
         return {"slug": slug, "status": "out_of_scope"}
+    en = rec["sections"].get("en", {})
+    scheme["sections"] = {k: en[k] for k in KEPT_SECTIONS if en.get(k)}
     info = official_info(slug)
     if info:
         scheme["tags"] = info["tags"]
@@ -125,6 +128,11 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
             store.set_criteria(slug, crit)
         index_scheme(dict(scheme, criteria=crit, content_hash=new_hash,
                           verification=existing.get("verification")), rec["sections"], store=store)
+        # Metadata can be new while the text is not (tags crawled later, amount parser added, ...).
+        meta = {k: scheme.get(k) for k in ("tags", "benefit_amount", "sections")
+                if scheme.get(k) not in (None, {}) and existing.get(k) != scheme.get(k)}
+        if meta:
+            store.update_meta(slug, meta)
         return {"slug": slug, "status": "unchanged"}
 
     # New or changed: re-derive criteria and re-embed this scheme. Hand-verified criteria are kept.

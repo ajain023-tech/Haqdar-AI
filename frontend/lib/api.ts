@@ -75,7 +75,8 @@ export async function* chat(message: string, opts: { lang?: Lang | "auto"; sessi
 
 export function eligibility(profile: Profile, lang: Lang = "en"): Promise<EligibilityResponse> {
   if (USE_MOCK) return mockEligibility(profile);
-  return json("/eligibility", { method: "POST", body: JSON.stringify({ profile, lang }) });
+  // 300: enough to include ruled-out schemes for "why not" + nearest match
+  return json("/eligibility", { method: "POST", body: JSON.stringify({ profile, lang, limit: 300 }) });
 }
 
 export async function scheme(slug: string): Promise<SchemeDetail | null> {

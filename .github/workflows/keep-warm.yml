@@ -1,5 +1,6 @@
 name: keep-warm
-# Render's free tier sleeps after ~15 min idle. Ping /health every 10 minutes during demo hours (IST 08:00-23:00).
+# Keep the free API warm during demo hours (IST 08:00-23:00): /health every 10 minutes, plus one search so
+# the in-process e5 model (~118 MB, downloaded at cold start) is already loaded for the first real user.
 on:
   schedule:
     - cron: "*/10 2-17 * * *"
@@ -15,3 +16,5 @@ jobs:
         run: |
           if [ -z "$API_URL" ]; then echo "set the API_URL repository variable"; exit 0; fi
           curl -fsS --max-time 60 "$API_URL/health" || curl -fsS --max-time 90 "$API_URL/health"
+          curl -fsS --max-time 90 -X POST "$API_URL/search" -H 'Content-Type: application/json' \
+            -d '{"query":"pension","mode":"vector","k":1}' -o /dev/null || echo "search warm-up failed"

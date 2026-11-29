@@ -46,6 +46,13 @@ export const STRINGS = {
     coverageTitle: "Schemes covered", coverageHelp: "Schemes loaded from myScheme.gov.in, per state. \"With rules\" = eligibility we can check automatically.",
     colState: "State / UT", colSchemes: "Schemes", colRules: "With rules", colVerified: "Verified", central: "Central (all India)",
     ofOfficial: "of {n} listed on myScheme",
+    howToApply: "How to apply", officialRules: "Official rules", ruleFor: "Rule",
+    whyNotTitle: "Not eligible — and why", tryInstead: "Try instead",
+    whatIfTitle: "What if…", whatIfHelp: "Change a value and see which schemes open up or drop.",
+    unlocked: "newly eligible", dropped: "no longer eligible", reset: "Reset",
+    saveProfile: "Save on this phone", saved: "Saved on this phone", forget: "Forget",
+    showQr: "Show QR code", qrHelp: "Scan to open these results on another phone. Only eligibility details are in the link.",
+    useSaved: "Use my saved details",
   },
   hi: {
     tagline: "हक़ से, अपनी योजना",
@@ -91,6 +98,13 @@ export const STRINGS = {
     coverageTitle: "शामिल योजनाएँ", coverageHelp: "myScheme.gov.in से ली गई योजनाएँ, राज्यवार। \"नियम सहित\" = जिनकी पात्रता अपने-आप जाँची जा सकती है।",
     colState: "राज्य / केंद्रशासित", colSchemes: "योजनाएँ", colRules: "नियम सहित", colVerified: "जाँची गईं", central: "केंद्र (पूरा भारत)",
     ofOfficial: "myScheme पर {n} में से",
+    howToApply: "आवेदन कैसे करें", officialRules: "आधिकारिक नियम", ruleFor: "नियम",
+    whyNotTitle: "पात्र नहीं — और क्यों", tryInstead: "इसकी जगह देखें",
+    whatIfTitle: "अगर…", whatIfHelp: "कोई जानकारी बदलें और देखें कौन सी योजनाएँ खुलती या हटती हैं।",
+    unlocked: "नई पात्र योजनाएँ", dropped: "अब पात्र नहीं", reset: "पहले जैसा",
+    saveProfile: "इस फ़ोन में सेव करें", saved: "इस फ़ोन में सेव है", forget: "हटाएँ",
+    showQr: "QR कोड दिखाएँ", qrHelp: "दूसरे फ़ोन पर यही नतीजे खोलने के लिए स्कैन करें। लिंक में सिर्फ़ पात्रता की जानकारी है।",
+    useSaved: "मेरी सेव की हुई जानकारी इस्तेमाल करें",
   },
 } as const;
 
