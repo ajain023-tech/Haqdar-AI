@@ -10,7 +10,9 @@ pinned: false
 license: apache-2.0
 ---
 
-Free query-time models for Haqdar AI, on the free CPU Basic hardware (Gradio SDK; Docker Spaces need PRO).
+Query-time models for Haqdar AI. Note (29 Nov 2026): Hugging Face now needs PRO to host Gradio and Docker
+Spaces, even on CPU Basic. The API therefore embeds queries in-process with the int8 ONNX copy of the same
+model (`E5_BACKEND=onnx`, free); this Space is only needed if you have PRO or host it elsewhere.
 
 * `POST /embed  {"texts": [str], "kind": "query" | "passage"}` -> `{"embeddings": [[float x 384]]}`
   (intfloat/multilingual-e5-small, normalised; must match the model used to embed the documents)
