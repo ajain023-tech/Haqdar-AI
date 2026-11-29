@@ -1,4 +1,5 @@
-"""Cheap language detection for en / hi (Devanagari) / hinglish (Hindi in Latin script)."""
+"""Cheap language detection: en, hi (Devanagari), hinglish (Hindi in Latin script), mr (Marathi: Devanagari +
+Marathi function words), and the other scheduled-language scripts (bn, gu, pa, or, ta, te, kn, ml)."""
 from __future__ import annotations
 
 import re
@@ -17,14 +18,30 @@ HINGLISH_MARKERS = {
 }
 
 
+# Unicode blocks of the other Indian scripts. Bengali script also covers Assamese (answered in Bengali).
+SCRIPTS = {
+    "bn": re.compile(r"[ঀ-৿]"), "pa": re.compile(r"[਀-੿]"), "gu": re.compile(r"[઀-૿]"),
+    "or": re.compile(r"[଀-୿]"), "ta": re.compile(r"[஀-௿]"), "te": re.compile(r"[ఀ-౿]"),
+    "kn": re.compile(r"[ಀ-೿]"), "ml": re.compile(r"[ഀ-ൿ]"),
+}
+# Marathi shares Devanagari with Hindi; these everyday words are Marathi, not Hindi.
+MARATHI_MARKERS = {"आहे", "आहेत", "आहो", "माझे", "माझी", "माझा", "मला", "मी", "काय", "कसे", "कशी", "आणि",
+                   "साठी", "मिळेल", "मिळते", "नाही", "शेतकरी", "वर्षांचा", "वर्षांची", "योजनेसाठी", "करावा"}
+LANGS = ("en", "hi", "hinglish", "mr", "bn", "gu", "pa", "or", "ta", "te", "kn", "ml")
+
+
 def detect_lang(text: str) -> str:
-    """Return 'hi', 'hinglish' or 'en'."""
+    """Return one of LANGS ('en' when unsure)."""
     if not text:
         return "en"
-    deva = len(_DEVANAGARI.findall(text))
     letters = sum(1 for c in text if c.isalpha())
+    for code, pat in SCRIPTS.items():
+        if letters and len(pat.findall(text)) / letters > 0.3:
+            return code
+    deva = len(_DEVANAGARI.findall(text))
     if letters and deva / letters > 0.3:
-        return "hi"
+        words = set(re.findall(r"[ऀ-ॿ]+", text))
+        return "mr" if len(words & MARATHI_MARKERS) >= 1 and not words & {"है", "हैं", "मैं", "मेरा", "क्या"} else "hi"
     words = [w.lower() for w in _WORD.findall(text)]
     if not words:
         return "en"
@@ -34,7 +51,9 @@ def detect_lang(text: str) -> str:
     return "en"
 
 
-LANG_NAMES = {"hi": "Hindi (Devanagari script)", "hinglish": "Hinglish (Hindi in Latin script)", "en": "English"}
+LANG_NAMES = {"hi": "Hindi (Devanagari script)", "hinglish": "Hinglish (Hindi in Latin script)", "en": "English",
+              "mr": "Marathi", "bn": "Bengali", "gu": "Gujarati", "pa": "Punjabi (Gurmukhi script)", "or": "Odia",
+              "ta": "Tamil", "te": "Telugu", "kn": "Kannada", "ml": "Malayalam"}
 
 
 # Words that say nothing about *which* scheme or fact is meant. Ignored by the lexical reranker,

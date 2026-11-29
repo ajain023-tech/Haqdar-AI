@@ -4,7 +4,7 @@ export type UiLang = "en" | "hi";
 export const STRINGS = {
   en: {
     tagline: "Hakk se, apni yojana",
-    subtitle: "Tell me about yourself in Hindi, Hinglish or English. I'll find government schemes you may qualify for.",
+    subtitle: "Tell me about yourself in Hindi, English or any Indian language (Bengali, Marathi, Tamil, Telugu, Gujarati, …). I'll find government schemes you may qualify for.",
     placeholder: "Type your question…",
     send: "Send", speak: "Speak", stop: "Stop", listening: "Listening… tap Stop when done",
     transcribing: "Turning your voice into text…", editTranscript: "Check the text, fix anything wrong, then send.",
@@ -70,7 +70,7 @@ export const STRINGS = {
   },
   hi: {
     tagline: "हक़ से, अपनी योजना",
-    subtitle: "अपने बारे में हिंदी, हिंग्लिश या अंग्रेज़ी में बताइए। मैं आपके लिए सरकारी योजनाएँ ढूँढूँगा।",
+    subtitle: "अपने बारे में हिंदी, अंग्रेज़ी या किसी भी भारतीय भाषा (बांग्ला, मराठी, तमिल, तेलुगु, गुजराती, …) में बताइए। मैं आपके लिए सरकारी योजनाएँ ढूँढूँगा।",
     placeholder: "अपना सवाल लिखें…",
     send: "भेजें", speak: "बोलें", stop: "रोकें", listening: "सुन रहा हूँ… बोलने के बाद रोकें दबाएँ",
     transcribing: "आपकी आवाज़ को लिख रहा हूँ…", editTranscript: "लिखा हुआ जाँच लें, गलती ठीक करें, फिर भेजें।",

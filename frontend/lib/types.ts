@@ -1,6 +1,6 @@
 // Types for the frozen API contract (see README "API contract").
 
-export type Lang = "en" | "hi" | "hinglish";
+export type Lang = "en" | "hi" | "hinglish" | "mr" | "bn" | "gu" | "pa" | "or" | "ta" | "te" | "kn" | "ml";
 export type Verdict = "eligible" | "maybe" | "no";
 export type Verification = "verified" | "auto" | "stale";
 

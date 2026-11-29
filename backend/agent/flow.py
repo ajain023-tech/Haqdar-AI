@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from backend.agent.router import FIND_CUES, NAME_GENERIC, Route, SchemeIndex, named_phrase, route
 from backend.core.cache import Cache, cache_key, get_cache
 from backend.core.config import Settings, get_settings
-from backend.core.lang import detect_lang
+from backend.core.lang import LANGS, detect_lang
 from backend.core.tracing import Trace
 from backend.core.usage import record_query
 from backend.features.household import closing
@@ -108,7 +108,7 @@ class Agent:
         ask = f"{last_question} ({message})" if reply_to_followup and last_question else message
 
         # DETECT_LANG + EXTRACT_PROFILE
-        lang = lang if lang in ("en", "hi", "hinglish") else (
+        lang = lang if lang in LANGS else (
             prev_lang if reply_to_followup and prev_lang else detect_lang(message))
         with trace.span("extract_profile", input={"lang": lang}) as sp:
             # Only spend an LLM call on the profile when the user is describing themselves.
