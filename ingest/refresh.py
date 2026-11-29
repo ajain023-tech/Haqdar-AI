@@ -9,16 +9,30 @@
        any scheme not re-checked for 30+ days becomes 'stale'.
     6. One change_log row ("3 updated, 1 new") for the "Recently updated" panel.
 
-    python -m ingest.refresh                     # full run (GitHub Actions cron)
+    python -m ingest.refresh                     # full run in one process
     python -m ingest.refresh --slugs pm-kisan    # one scheme
     python -m ingest.refresh --offline           # re-process cached raw pages only, no network
+
+Nightly batched run (.github/workflows/daily-refresh.yml), one step per job:
+
+    python -m ingest.refresh --plan data/groups                 # discover, write tonight's slug groups
+    python -m ingest.refresh --slugs-file data/groups/group_0.txt --no-change-log \
+                             --report data/reports/group_0.json  # fetch + index one group
+    python -m ingest.refresh --finalize data/reports --discovered data/groups/discovered.txt
+
+Rotation: central schemes are re-checked every night; state schemes are split into ROTATIONS stable
+buckets (hash of the slug) and one bucket is re-checked per night, so each is seen every ROTATIONS days.
+Tonight's list is ordered central first, then states by number of schemes, and cut into groups of
+GROUP_SIZE (~65 min of fetching each at ~6.5 s per page).
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+import zlib
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -32,6 +46,8 @@ from ingest.parse import parse_raw  # noqa: E402
 
 STATE = os.environ.get("HAQDAR_STATE", "any")   # "any" = central + every state; or one state name
 STALE_AFTER_DAYS = 30
+ROTATIONS = 3      # state schemes: re-checked every 3rd night (well inside STALE_AFTER_DAYS)
+GROUP_SIZE = 600   # slugs per nightly job
 
 
 def _parse_dt(v: Any) -> Optional[datetime]:
@@ -90,7 +106,9 @@ def mark_stale(store: Store, now: Optional[datetime] = None) -> List[str]:
 
 def run(slugs: Optional[List[str]] = None, store: Optional[Store] = None, fetch: bool = True,
         scrape_fn: Callable[..., Dict[str, int]] = scraper.scrape, log: Callable[[str], None] = print,
-        limit: int = 0) -> Dict[str, Any]:
+        limit: int = 0, change_log: bool = True) -> Dict[str, Any]:
+    """Refresh `slugs` (None = discover everything). change_log=False for one group of a batched run:
+    the finalize step writes the night's single change_log row from all the groups' reports."""
     store = store or get_store()
     full_run = slugs is None
     if full_run:
@@ -125,10 +143,137 @@ def run(slugs: Optional[List[str]] = None, store: Optional[Store] = None, fetch:
         "failed": {k: v[:20] for k, v in by_status.items() if k in ("parse_failed", "missing_raw", "fetch_failed")},
         "summary": f"{len(updated)} updated, {len(added)} new, {inactive} inactive",
     }
-    store.add_change_log(len(added), len(updated), inactive, details)
+    if change_log:
+        store.add_change_log(len(added), len(updated), inactive, details)
     log(f"refresh done: {details['summary']} ({details['unchanged']} unchanged)")
     return {"added": len(added), "updated": len(updated), "inactive": inactive, "stale": len(stale),
-            "unchanged": details["unchanged"]}
+            "unchanged": details["unchanged"], "details": details}
+
+
+# ------------------------------------------------------------------ batched nightly run
+def rotation_bucket(slug: str, rotations: int = ROTATIONS) -> int:
+    """Stable bucket for a slug (same on every machine and every night)."""
+    return zlib.crc32(slug.encode("utf-8")) % max(rotations, 1)
+
+
+def rotation_day(today: Optional[date] = None, rotations: int = ROTATIONS) -> int:
+    return (today or datetime.now(timezone.utc).date()).toordinal() % max(rotations, 1)
+
+
+def order_slugs(slugs: Iterable[str], listing: List[Dict[str, Any]]) -> List[str]:
+    """Central schemes first, then state schemes by state size (largest first), then slugs the listing
+    doesn't know (seed list / sitemap only). Order within a block is kept."""
+    state_of = {r["slug"]: r.get("state") or "ALL" for r in listing}
+    sizes = scraper.state_counts(listing)
+
+    def key(item):
+        i, slug = item
+        st = state_of.get(slug)
+        if st == "ALL":
+            return (0, 0, "", i)
+        if st is None:
+            return (2, 0, "", i)
+        return (1, -sizes[st], st, i)
+
+    return [slug for _, slug in sorted(enumerate(dict.fromkeys(slugs)), key=key)]
+
+
+def plan_groups(slugs: Iterable[str], listing: List[Dict[str, Any]], day: Optional[int] = None,
+                rotations: int = ROTATIONS, group_size: int = GROUP_SIZE) -> List[List[str]]:
+    """Tonight's slugs (every central scheme + one rotation bucket of the rest), ordered, in groups."""
+    day = rotation_day(rotations=rotations) if day is None else day
+    state_of = {r["slug"]: r.get("state") or "ALL" for r in listing}
+    tonight = [s for s in dict.fromkeys(slugs)
+               if state_of.get(s) == "ALL" or rotation_bucket(s, rotations) == day % max(rotations, 1)]
+    ordered = order_slugs(tonight, listing)
+    return [ordered[i:i + group_size] for i in range(0, len(ordered), group_size)] or [[]]
+
+
+def write_plan(out_dir: str, groups: List[List[str]], discovered: Optional[List[str]]) -> None:
+    """group_<i>.txt per job, matrix.json (the job indices) and, only when discovery was complete,
+    discovered.txt (finalize marks known schemes missing from it inactive)."""
+    os.makedirs(out_dir, exist_ok=True)
+    for i, g in enumerate(groups):
+        with open(os.path.join(out_dir, f"group_{i}.txt"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(g) + ("\n" if g else ""))
+    with open(os.path.join(out_dir, "matrix.json"), "w", encoding="utf-8") as fh:
+        json.dump(list(range(len(groups))), fh)
+    path = os.path.join(out_dir, "discovered.txt")
+    if discovered:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(discovered) + "\n")
+    elif os.path.exists(path):
+        os.remove(path)  # never leave last night's list to be mistaken for tonight's
+
+
+def plan(out_dir: str, slugs: Optional[List[str]] = None, rotations: int = ROTATIONS,
+         group_size: int = GROUP_SIZE, day: Optional[int] = None, log: Callable[[str], None] = print,
+         discover_fn: Optional[Callable[..., Any]] = None) -> List[List[str]]:
+    """Explicit `slugs` -> one group, no absence marking. Otherwise discover and rotate."""
+    if slugs:
+        groups, discovered = [list(dict.fromkeys(slugs))], None
+    else:
+        if discover_fn is None:
+            import httpx
+            with httpx.Client(timeout=30, headers={"User-Agent": scraper.UA}) as c:
+                found, listing, complete = scraper.discover_all(c, log=log)
+        else:
+            found, listing, complete = discover_fn()
+        groups = plan_groups(found, listing, day=day, rotations=rotations, group_size=group_size)
+        discovered = found if complete else None
+        if not complete:
+            log("listing incomplete: finalize will not mark absent schemes inactive tonight")
+    write_plan(out_dir, groups, discovered)
+    log(f"plan: {sum(map(len, groups))} schemes tonight in {len(groups)} group(s) -> {out_dir}")
+    return groups
+
+
+def finalize(reports: List[Dict[str, Any]], discovered: Optional[List[str]] = None,
+             store: Optional[Store] = None, log: Callable[[str], None] = print) -> Dict[str, Any]:
+    """Combine the groups' reports into the night's one change_log row; mark known schemes missing from a
+    complete discovery inactive; mark 30-day-old checks stale."""
+    store = store or get_store()
+    added = sum(r.get("added", 0) for r in reports)
+    updated = sum(r.get("updated", 0) for r in reports)
+    unchanged = sum(r.get("unchanged", 0) for r in reports)
+    inactive = sum(r.get("inactive", 0) for r in reports)   # "not found" pages, already marked per group
+    det = [r.get("details") or {} for r in reports]
+
+    def joined(key: str) -> List[str]:
+        return [x for d in det for x in d.get(key) or []]
+
+    gone: List[str] = []
+    if discovered:
+        seen = set(discovered)
+        gone = sorted(s["slug"] for s in store.list_schemes() if s["slug"] not in seen)
+        inactive += store.mark_inactive(gone)
+    stale = mark_stale(store)
+    failed: Dict[str, List[str]] = {}
+    for d in det:
+        for k, v in (d.get("failed") or {}).items():
+            failed.setdefault(k, []).extend(v)
+    details = {
+        "source": "myscheme.gov.in",
+        "new": joined("new")[:50], "updated": joined("updated")[:50],
+        "inactive": (joined("inactive") + gone)[:50], "stale": (joined("stale") + stale)[:50],
+        "reverify": joined("reverify")[:50], "unchanged": unchanged,
+        "failed": {k: v[:20] for k, v in failed.items()},
+        "groups": len(reports),
+        "summary": f"{updated} updated, {added} new, {inactive} inactive",
+    }
+    store.add_change_log(added, updated, inactive, details)
+    log(f"finalize: {details['summary']} ({unchanged} unchanged, {len(reports)} group report(s))")
+    return {"added": added, "updated": updated, "inactive": inactive, "stale": len(stale), "unchanged": unchanged}
+
+
+def _read_reports(path: str) -> List[Dict[str, Any]]:
+    files = [os.path.join(path, f) for f in sorted(os.listdir(path)) if f.endswith(".json")] \
+        if os.path.isdir(path) else []
+    out = []
+    for f in files:
+        with open(f, encoding="utf-8") as fh:
+            out.append(json.load(fh))
+    return out
 
 
 def _cached_files() -> List[str]:
@@ -137,13 +282,36 @@ def _cached_files() -> List[str]:
     return sorted(f for f in os.listdir(scraper.RAW_DIR) if f.endswith(".en.json"))
 
 
-def main() -> None:
+def main(argv: Optional[List[str]] = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--slugs", default="")
+    ap.add_argument("--slugs-file", default="", help="file with one slug per line (# comments allowed)")
     ap.add_argument("--offline", action="store_true", help="re-process cached raw pages, no fetching")
     ap.add_argument("--limit", type=int, default=0)
-    args = ap.parse_args()
-    run(args.slugs.split(",") if args.slugs else None, fetch=not args.offline, limit=args.limit)
+    ap.add_argument("--no-change-log", action="store_true", help="one group of a batched run: finalize logs")
+    ap.add_argument("--report", default="", help="write this run's summary JSON here (for --finalize)")
+    ap.add_argument("--plan", default="", metavar="DIR", help="discover and write tonight's slug groups to DIR")
+    ap.add_argument("--rotations", type=int, default=ROTATIONS, help="with --plan: 1 = every scheme nightly")
+    ap.add_argument("--group-size", type=int, default=GROUP_SIZE)
+    ap.add_argument("--finalize", default="", metavar="DIR", help="combine the group reports in DIR")
+    ap.add_argument("--discovered", default="", help="with --finalize: discovered.txt from --plan")
+    args = ap.parse_args(argv)
+
+    slugs = scraper.read_slugs_file(args.slugs_file) if args.slugs_file else \
+        (args.slugs.split(",") if args.slugs else None)
+    if args.plan:
+        plan(args.plan, slugs, rotations=args.rotations, group_size=args.group_size)
+        return
+    if args.finalize:
+        disc = scraper.read_slugs_file(args.discovered) if args.discovered and os.path.exists(args.discovered) \
+            else None
+        finalize(_read_reports(args.finalize), disc)
+        return
+    result = run(slugs, fetch=not args.offline, limit=args.limit, change_log=not args.no_change_log)
+    if args.report:
+        os.makedirs(os.path.dirname(args.report) or ".", exist_ok=True)
+        with open(args.report, "w", encoding="utf-8") as fh:
+            json.dump(result, fh, ensure_ascii=False, default=str)
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from collections import Counter
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import httpx
@@ -42,6 +42,7 @@ LISTING_PAGE_SIZE = 100
 # The default "Relevance" order is not stable across pages (deep paging repeats some schemes and skips
 # others: 5,070 of 5,204 in Nov 2026); name order is.
 LISTING_SORT = "schemename-asc"
+LISTING_COMPLETE_SHARE = 0.99   # listing counts as complete at >= 99% of the site's reported total
 ALLOWED = ("myscheme.gov.in",)          # pages we fetch
 ALLOWED_SUFFIXES = (".gov.in", ".nic.in")  # links we keep as sources
 DELAY_S = 3.0          # the site throttles faster crawls ("Something went wrong")
@@ -116,11 +117,11 @@ def listing_record(fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def list_slugs(client: httpx.Client, page_size: int = LISTING_PAGE_SIZE, delay_s: Optional[float] = None,
-               backoff_s: Optional[float] = None, max_errors: int = MAX_CONSECUTIVE_ERRORS,
-               log: Callable[[str], None] = print,
-               sleep: Optional[Callable[[float], None]] = None) -> List[Dict[str, Any]]:
-    """Every scheme in the myScheme search listing, one page of `page_size` at a time.
+def fetch_listing(client: httpx.Client, page_size: int = LISTING_PAGE_SIZE, delay_s: Optional[float] = None,
+                  backoff_s: Optional[float] = None, max_errors: int = MAX_CONSECUTIVE_ERRORS,
+                  log: Callable[[str], None] = print,
+                  sleep: Optional[Callable[[float], None]] = None) -> Tuple[List[Dict[str, Any]], Optional[int]]:
+    """Every scheme in the myScheme search listing, one page of `page_size` at a time -> (records, site total).
 
     Same politeness as page fetching: `delay_s` between pages, `backoff_s` after an error, and stop after
     `max_errors` errors in a row (what was collected so far is returned).
@@ -163,7 +164,12 @@ def list_slugs(client: httpx.Client, page_size: int = LISTING_PAGE_SIZE, delay_s
         if start < total:
             sleep(delay_s)
     log(f"listing: {len(out)} schemes (site total {total}; {received - len(out)} repeats skipped)")
-    return out
+    return out, total
+
+
+def list_slugs(client: httpx.Client, **kwargs: Any) -> List[Dict[str, Any]]:
+    """fetch_listing() without the site total."""
+    return fetch_listing(client, **kwargs)[0]
 
 
 def write_listing(records: List[Dict[str, Any]], path: str = ALL_SLUGS_FILE) -> None:
@@ -186,17 +192,35 @@ def state_counts(records: Iterable[Dict[str, Any]]) -> Counter:
     return Counter(r.get("state") or "ALL" for r in records)
 
 
-def discover(client: httpx.Client, listing_path: str = ALL_SLUGS_FILE,
-             log: Callable[[str], None] = print) -> List[str]:
-    """Listing first (refreshes `listing_path`; the last good copy is used if the site is down), then the
-    sitemap, then the seed list (slugs from the public HF dump) for anything the others lack."""
-    records = list_slugs(client, log=log)
+def discover_all(client: httpx.Client, listing_path: str = ALL_SLUGS_FILE, log: Callable[[str], None] = print
+                 ) -> Tuple[List[str], List[Dict[str, Any]], bool]:
+    """-> (slugs, listing records, complete).
+
+    Listing first (refreshes `listing_path`; the last good copy is used if the site is down), then the
+    sitemap, then the seed list (slugs from the public HF dump) for anything the others lack.
+    `complete` is True only when tonight's listing returned (nearly) every scheme the site reports, which
+    is what makes "absent from discovery = removed" safe to act on.
+    """
+    records, total = fetch_listing(client, log=log)
+    complete = bool(records and total and len(records) >= LISTING_COMPLETE_SHARE * total)
     if records:
         write_listing(records, listing_path)
     else:
         records = read_listing(listing_path)
         log(f"listing unavailable; using {len(records)} schemes from {listing_path}")
-    return list(dict.fromkeys([r["slug"] for r in records] + sitemap_slugs(client) + seed_slugs()))
+    slugs = list(dict.fromkeys([r["slug"] for r in records] + sitemap_slugs(client) + seed_slugs()))
+    return slugs, records, complete
+
+
+def discover(client: httpx.Client, listing_path: str = ALL_SLUGS_FILE,
+             log: Callable[[str], None] = print) -> List[str]:
+    return discover_all(client, listing_path, log)[0]
+
+
+def read_slugs_file(path: str) -> List[str]:
+    """One slug per line; blank lines and # comments ignored."""
+    with open(path, encoding="utf-8") as fh:
+        return [s.strip() for s in fh if s.strip() and not s.lstrip().startswith("#")]
 
 
 # ------------------------------------------------------------------ fetching
@@ -337,6 +361,7 @@ def scrape(slugs: Iterable[str], langs: Iterable[str] = ("en",), max_age_hours: 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--slugs", default="")
+    ap.add_argument("--slugs-file", default="", help="file with one slug per line (# comments allowed)")
     ap.add_argument("--discover", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--langs", default="en", help="en,hi also fetches the Hindi page (kept only if it has Hindi content)")
@@ -355,7 +380,9 @@ def main() -> None:
         for state, n in counts.most_common():
             print(f"  {state:<45} {n:>5}")
         return
-    if args.slugs:
+    if args.slugs_file:
+        slugs = read_slugs_file(args.slugs_file)
+    elif args.slugs:
         slugs = args.slugs.split(",")
     else:
         with httpx.Client(timeout=30, headers={"User-Agent": UA}) as c:
