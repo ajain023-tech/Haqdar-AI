@@ -59,14 +59,14 @@ _ALIASES: Dict[str, List[str]] = {
     "Uttar Pradesh": ["u.p.", "उत्तर प्रदेश", "उत्तरप्रदेश", "यूपी"],
     "Uttarakhand": ["uttaranchal", "उत्तराखंड", "उत्तराखण्ड"],
     "West Bengal": ["paschim banga", "पश्चिम बंगाल", "बंगाल"],
-    "Andaman And Nicobar Islands": ["andaman and nicobar", "andaman & nicobar", "andaman nicobar",
+    "Andaman And Nicobar Islands": ["andaman and nicobar", "andaman nicobar",
                                     "andaman", "अंडमान और निकोबार", "अंडमान निकोबार", "अंडमान"],
     "Chandigarh": ["चंडीगढ़"],
-    "Dadra And Nagar Haveli And Daman And Diu": ["dadra and nagar haveli", "dadra & nagar haveli",
-                                                 "daman and diu", "daman & diu", "dnh and dd", "dnhdd",
+    "Dadra And Nagar Haveli And Daman And Diu": ["dadra and nagar haveli", "daman and diu",
+                                                 "dnh and dd", "dnhdd",
                                                  "दादरा और नगर हवेली", "दादरा नगर हवेली", "दमन और दीव", "दमन दीव"],
     "Delhi": ["new delhi", "nct of delhi", "dilli", "दिल्ली", "नई दिल्ली"],
-    "Jammu And Kashmir": ["jammu & kashmir", "jammu kashmir", "j&k", "j & k", "kashmir",
+    "Jammu And Kashmir": ["jammu kashmir", "j&k", "kashmir",
                           "जम्मू और कश्मीर", "जम्मू-कश्मीर", "जम्मू कश्मीर", "कश्मीर"],
     "Ladakh": ["लद्दाख"],
     "Lakshadweep": ["लक्षद्वीप"],
@@ -85,8 +85,10 @@ _WORD = r"\wऀ-ॿ"
 
 
 def _norm(s: str) -> str:
-    """NFC + casefold + single spaces, so nukta forms (ड़ vs ड + ़) and case never matter."""
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s)).strip().casefold()
+    """NFC + casefold + single spaces + "&" read as "and", so nukta forms (ड़ vs ड + ़), case and
+    mixed spellings like myScheme's "Dadra & Nagar Haveli and Daman & Diu" never matter."""
+    s = re.sub(r"\s*&\s*", " and ", unicodedata.normalize("NFC", s))
+    return re.sub(r"\s+", " ", s).strip().casefold()
 
 
 ALIASES: Dict[str, str] = {}   # normalised alias -> canonical name (case-insensitive aliases only)
@@ -94,11 +96,6 @@ for _state in STATES:
     ALIASES[_norm(_state)] = _state
     for _a in _ALIASES.get(_state, []):
         ALIASES[_norm(_a)] = _state
-# "X and Y" and "X & Y" are the same spelling.
-for _a, _state in list(ALIASES.items()):
-    if " and " in _a:
-        ALIASES.setdefault(_a.replace(" and ", " & "), _state)
-
 assert set(ALIASES.values()) == set(STATES) and len(STATES) == 36
 
 _ALIAS_RE = re.compile(
@@ -128,7 +125,8 @@ def find_state(text: str) -> Optional[str]:
     """First state / UT mentioned in free text (Hindi, Hinglish or English), or None."""
     if not text:
         return None
-    nfc = re.sub(r"\s+", " ", unicodedata.normalize("NFC", text))
-    hits = [(m.start(), -len(m.group(0)), ALIASES[_norm(m.group(0))]) for m in _ALIAS_RE.finditer(nfc.casefold())]
-    hits += [(m.start(), -len(m.group(0)), {**SHORT_CODES, **_DOTTED_CODES}[m.group(0)]) for m in _CODE_RE.finditer(nfc)]
+    # Same steps as _norm (minus strip), so positions from both scans line up.
+    prepped = re.sub(r"\s+", " ", re.sub(r"\s*&\s*", " and ", unicodedata.normalize("NFC", text)))
+    hits = [(m.start(), -len(m.group(0)), ALIASES[m.group(0)]) for m in _ALIAS_RE.finditer(prepped.casefold())]
+    hits += [(m.start(), -len(m.group(0)), {**SHORT_CODES, **_DOTTED_CODES}[m.group(0)]) for m in _CODE_RE.finditer(prepped)]
     return min(hits)[2] if hits else None

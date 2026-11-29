@@ -96,3 +96,19 @@ def test_engine_guard_variant_spelling_does_not_turn_into_no():
 def test_criteria_normalise_canonicalises_llm_states():
     assert normalise({"states": ["Orissa", "J&K"]}, "ALL")["states"] == ["Odisha", "Jammu And Kashmir"]
     assert normalise({"states": ["all"]}, "ALL")["states"] == ["ALL"]
+
+
+# Labels exactly as myScheme's search facet writes them (beneficiaryState), Nov 2026.
+@pytest.mark.parametrize("label,state", [
+    ("Dadra & Nagar Haveli and Daman & Diu", "Dadra And Nagar Haveli And Daman And Diu"),
+    ("Jammu and Kashmir", "Jammu And Kashmir"),
+    ("Andaman and Nicobar Islands", "Andaman And Nicobar Islands"),
+    ("All", None),
+])
+def test_myscheme_facet_labels(label, state):
+    assert canonical_state(label) == state
+
+
+def test_ampersand_spacing_variants():
+    for text in ("J&K", "J & K", "j &k", "Jammu &Kashmir"):
+        assert find_state(f"from {text}") == "Jammu And Kashmir"
