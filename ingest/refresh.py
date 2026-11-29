@@ -1,6 +1,6 @@
 """Daily refresh: re-check every scheme, re-process only what changed, never delete.
 
-    1. Discover scheme URLs (sitemap + seed list) and diff against the schemes we know.
+    1. Discover scheme URLs (search listing + sitemap + seed list) and diff against the schemes we know.
     2. Fetch each page (cached raw copies younger than ~20 h are reused).
     3. content_hash of the cleaned text: unchanged -> only `last_checked` moves;
        changed or new -> re-parse, re-extract criteria, re-embed that scheme only (old copy -> scheme_versions).

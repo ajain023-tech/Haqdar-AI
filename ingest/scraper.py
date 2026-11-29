@@ -1,14 +1,19 @@
-"""myScheme scraper: sitemap -> Playwright -> raw cache (English + Hindi).
+"""myScheme scraper: listing + sitemap -> Playwright -> raw cache (English + Hindi).
 
-myScheme pages render with JavaScript, so each public scheme page is loaded in headless Chromium.
+Discovery: list_slugs() pages through the public search listing (/api/apisetu/search/schemes, the
+endpoint the /search page itself calls, no key or login) 100 schemes at a time and writes
+data/all_slugs.jsonl (slug, name, state, ministry, category). The sitemap and seed list fill any gaps.
+
+Scheme pages render with JavaScript, so each public scheme page is loaded in headless Chromium.
 While the page renders, the scraper keeps the JSON the page itself fetches for its content
-(scheme details, documents, FAQs) plus the rendered text. Nothing is called directly, no keys are used.
+(scheme details, documents, FAQs) plus the rendered text. No keys are used anywhere.
 
 Politeness: one page at a time, about one request per second, raw results cached on disk so a
 re-run only fetches what is missing or stale. Only allowlisted government domains are fetched.
 
     python -m ingest.scraper --slugs pm-kisan,pmuy          # fetch two schemes (en + hi)
-    python -m ingest.scraper --discover --limit 250          # sitemap + seed list, first 250
+    python -m ingest.scraper --discover --limit 250          # listing + sitemap + seed list, first 250
+    python -m ingest.scraper --list-only                     # refresh data/all_slugs.jsonl, counts per state
 """
 from __future__ import annotations
 
@@ -19,15 +24,24 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from collections import Counter
+from typing import Any, Callable, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 import httpx
+
+from backend.core.states import normalise_state
 
 BASE = "https://www.myscheme.gov.in"
 SITEMAP = f"{BASE}/sitemap.xml"
 RAW_DIR = os.path.join("data", "raw", "myscheme")
 SEED_FILE = os.path.join(os.path.dirname(__file__), "seed_slugs.txt")
+SEARCH_API = f"{BASE}/api/apisetu/search/schemes"   # the listing the /search page calls
+ALL_SLUGS_FILE = os.path.join("data", "all_slugs.jsonl")
+LISTING_PAGE_SIZE = 100
+# The default "Relevance" order is not stable across pages (deep paging repeats some schemes and skips
+# others: 5,070 of 5,204 in Nov 2026); name order is.
+LISTING_SORT = "schemename-asc"
 ALLOWED = ("myscheme.gov.in",)          # pages we fetch
 ALLOWED_SUFFIXES = (".gov.in", ".nic.in")  # links we keep as sources
 DELAY_S = 3.0          # the site throttles faster crawls ("Something went wrong")
@@ -82,9 +96,107 @@ def seed_slugs() -> List[str]:
         return [s.strip() for s in fh if s.strip() and not s.startswith("#")]
 
 
-def discover(client: httpx.Client) -> List[str]:
-    """Sitemap first; the seed list (slugs from the public HF dump) fills what the sitemap lacks."""
-    return list(dict.fromkeys(sitemap_slugs(client) + seed_slugs()))
+def listing_record(fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """One search hit -> {slug, name, state, states, level, ministry, department, categories, close_date}.
+
+    `state` is "ALL" for central schemes, else the canonical name of the (first) state; `states` keeps all.
+    """
+    slug = (fields.get("slug") or "").strip()
+    if not slug:
+        return None
+    raw_states = [x for x in fields.get("beneficiaryState") or [] if isinstance(x, str) and x.strip()]
+    central = (fields.get("level") or "").lower() == "central" or not raw_states or \
+        any(x.strip().lower() == "all" for x in raw_states)
+    states = ["ALL"] if central else list(dict.fromkeys(normalise_state(x.strip()) for x in raw_states))
+    return {
+        "slug": slug, "name": fields.get("schemeName"), "state": states[0], "states": states,
+        "level": fields.get("level"), "ministry": fields.get("nodalMinistryName"),
+        "department": fields.get("nodalDepartmentName"), "categories": fields.get("schemeCategory") or [],
+        "close_date": fields.get("schemeCloseDate"),
+    }
+
+
+def list_slugs(client: httpx.Client, page_size: int = LISTING_PAGE_SIZE, delay_s: Optional[float] = None,
+               backoff_s: Optional[float] = None, max_errors: int = MAX_CONSECUTIVE_ERRORS,
+               log: Callable[[str], None] = print,
+               sleep: Optional[Callable[[float], None]] = None) -> List[Dict[str, Any]]:
+    """Every scheme in the myScheme search listing, one page of `page_size` at a time.
+
+    Same politeness as page fetching: `delay_s` between pages, `backoff_s` after an error, and stop after
+    `max_errors` errors in a row (what was collected so far is returned).
+    """
+    delay_s = DELAY_S if delay_s is None else delay_s
+    backoff_s = BACKOFF_S if backoff_s is None else backoff_s
+    sleep = sleep or time.sleep
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    start, total, errors, received = 0, None, 0, 0
+    while total is None or start < total:
+        params = {"lang": "en", "q": "[]", "keyword": "", "sort": LISTING_SORT, "from": start, "size": page_size}
+        try:
+            r = client.get(SEARCH_API, params=params)
+            r.raise_for_status()
+            body = r.json()
+            if str(body.get("statusCode", "200")) != "200" or body.get("status") not in (None, "Success"):
+                raise ValueError(f"listing error: {body.get('errorDescription') or body.get('status')}")
+            hits = body["data"]["hits"]
+            total = int(hits["page"]["total"])
+            items = hits["items"] or []
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            errors += 1
+            log(f"  listing page from={start} failed ({type(exc).__name__}: {exc}); error {errors}/{max_errors}")
+            if errors >= max_errors:
+                log("  listing: too many errors in a row; stopping with what we have")
+                break
+            sleep(backoff_s)
+            continue
+        errors = 0
+        if not items:
+            break
+        received += len(items)
+        for it in items:
+            rec = listing_record(it.get("fields") or {})
+            if rec and rec["slug"] not in seen:
+                seen.add(rec["slug"])
+                out.append(rec)
+        start += len(items)
+        if start < total:
+            sleep(delay_s)
+    log(f"listing: {len(out)} schemes (site total {total}; {received - len(out)} repeats skipped)")
+    return out
+
+
+def write_listing(records: List[Dict[str, Any]], path: str = ALL_SLUGS_FILE) -> None:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        for r in records:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    os.replace(tmp, path)  # never leave a half-written listing behind
+
+
+def read_listing(path: str = ALL_SLUGS_FILE) -> List[Dict[str, Any]]:
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def state_counts(records: Iterable[Dict[str, Any]]) -> Counter:
+    return Counter(r.get("state") or "ALL" for r in records)
+
+
+def discover(client: httpx.Client, listing_path: str = ALL_SLUGS_FILE,
+             log: Callable[[str], None] = print) -> List[str]:
+    """Listing first (refreshes `listing_path`; the last good copy is used if the site is down), then the
+    sitemap, then the seed list (slugs from the public HF dump) for anything the others lack."""
+    records = list_slugs(client, log=log)
+    if records:
+        write_listing(records, listing_path)
+    else:
+        records = read_listing(listing_path)
+        log(f"listing unavailable; using {len(records)} schemes from {listing_path}")
+    return list(dict.fromkeys([r["slug"] for r in records] + sitemap_slugs(client) + seed_slugs()))
 
 
 # ------------------------------------------------------------------ fetching
@@ -228,7 +340,21 @@ def main() -> None:
     ap.add_argument("--discover", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--langs", default="en", help="en,hi also fetches the Hindi page (kept only if it has Hindi content)")
+    ap.add_argument("--list-only", action="store_true",
+                    help=f"page through the search listing, write {ALL_SLUGS_FILE}, print counts per state")
     args = ap.parse_args()
+    if args.list_only:
+        with httpx.Client(timeout=30, headers={"User-Agent": UA}) as c:
+            records = list_slugs(c)
+        if not records:
+            raise SystemExit("listing returned nothing; kept the existing file")
+        write_listing(records)
+        counts = state_counts(records)
+        print(f"{len(records)} schemes written to {ALL_SLUGS_FILE}")
+        print(f"  {'ALL (central)':<45} {counts.pop('ALL', 0):>5}")
+        for state, n in counts.most_common():
+            print(f"  {state:<45} {n:>5}")
+        return
     if args.slugs:
         slugs = args.slugs.split(",")
     else:

@@ -1,0 +1,481 @@
+{
+ "data": {
+  "facets": [
+   {
+    "display": "ComboBoxFacet",
+    "entries": [
+     {
+      "count": 724,
+      "label": "All"
+     },
+     {
+      "count": 643,
+      "label": "Gujarat"
+     },
+     {
+      "count": 447,
+      "label": "Uttarakhand"
+     },
+     {
+      "count": 373,
+      "label": "Rajasthan"
+     },
+     {
+      "count": 309,
+      "label": "Madhya Pradesh"
+     },
+     {
+      "count": 293,
+      "label": "Goa"
+     },
+     {
+      "count": 272,
+      "label": "Puducherry"
+     },
+     {
+      "count": 249,
+      "label": "Haryana"
+     },
+     {
+      "count": 240,
+      "label": "Tamil Nadu"
+     },
+     {
+      "count": 126,
+      "label": "Chhattisgarh"
+     },
+     {
+      "count": 124,
+      "label": "Odisha"
+     },
+     {
+      "count": 119,
+      "label": "Bihar"
+     },
+     {
+      "count": 114,
+      "label": "West Bengal"
+     },
+     {
+      "count": 109,
+      "label": "Himachal Pradesh"
+     },
+     {
+      "count": 102,
+      "label": "Meghalaya"
+     },
+     {
+      "count": 97,
+      "label": "Jharkhand"
+     },
+     {
+      "count": 87,
+      "label": "Assam"
+     },
+     {
+      "count": 87,
+      "label": "Kerala"
+     },
+     {
+      "count": 85,
+      "label": "Maharashtra"
+     },
+     {
+      "count": 62,
+      "label": "Dadra & Nagar Haveli and Daman & Diu"
+     },
+     {
+      "count": 60,
+      "label": "Karnataka"
+     },
+     {
+      "count": 55,
+      "label": "Andhra Pradesh"
+     },
+     {
+      "count": 55,
+      "label": "Delhi"
+     },
+     {
+      "count": 50,
+      "label": "Arunachal Pradesh"
+     },
+     {
+      "count": 48,
+      "label": "Uttar Pradesh"
+     },
+     {
+      "count": 46,
+      "label": "Jammu and Kashmir"
+     },
+     {
+      "count": 44,
+      "label": "Tripura"
+     },
+     {
+      "count": 41,
+      "label": "Punjab"
+     },
+     {
+      "count": 40,
+      "label": "Mizoram"
+     },
+     {
+      "count": 34,
+      "label": "Manipur"
+     },
+     {
+      "count": 31,
+      "label": "Nagaland"
+     },
+     {
+      "count": 29,
+      "label": "Sikkim"
+     },
+     {
+      "count": 23,
+      "label": "Telangana"
+     },
+     {
+      "count": 21,
+      "label": "Chandigarh"
+     },
+     {
+      "count": 19,
+      "label": "Andaman and Nicobar Islands"
+     },
+     {
+      "count": 12,
+      "label": "Ladakh"
+     }
+    ],
+    "identifier": "beneficiaryState",
+    "label": "State",
+    "type": "RefinementSelectFacet"
+   }
+  ],
+  "hits": {
+   "items": [
+    {
+     "fields": {
+      "beneficiaryState": [
+       "All"
+      ],
+      "briefDescription": "Under this scheme, DOPT proposes to offer four short-term fellowships to researchers from the field of media / Civil Soc",
+      "level": "Central",
+      "nodalDepartmentName": "Department of Personnel and Training",
+      "nodalMinistryName": "Ministry Of Personnel, Public Grievances And Pensions",
+      "priority": 1,
+      "schemeCategory": [
+       "Education & Learning"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Right To Information Fellowship",
+      "schemeShortTitle": "RTIF",
+      "slug": "rtif",
+      "tags": [
+       "Internship",
+       "Student",
+       "RTI",
+       "Journalism",
+       "Communication"
+      ]
+     },
+     "highlight": {},
+     "id": "thg0IZ4B5uF80_MGlmo1"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "All"
+      ],
+      "briefDescription": "The “National Post Doctoral Fellowship (N-PDF)” was launched by the Science and Engineering Research Board, Government o",
+      "level": "Central",
+      "nodalDepartmentName": "Department Of Science & Technology",
+      "nodalMinistryName": "Ministry Of Science And Technology",
+      "priority": 1,
+      "schemeCategory": [
+       "Science, IT & Communications"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "National Post Doctoral Fellowship",
+      "schemeShortTitle": "N-PDF",
+      "slug": "n-pdf",
+      "tags": [
+       "National",
+       "Post Doctoral",
+       "Fellowship",
+       "Science",
+       "Research",
+       "Fellow"
+      ]
+     },
+     "highlight": {},
+     "id": "TMcMHJ4B0AGc0F0imBBj"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "All"
+      ],
+      "briefDescription": "The scheme aims to promote organic fertilizers produced at Bio-Gas and Compressed Bio-Gas plants under the Galvanizing O",
+      "level": "Central",
+      "nodalDepartmentName": "Department Of Fertilizers",
+      "nodalMinistryName": "Ministry Of Chemicals And Fertilizers",
+      "priority": 1,
+      "schemeCategory": [
+       "Business & Entrepreneurship",
+       "Science, IT & Communications"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Market Development Assistance",
+      "schemeShortTitle": "MDA-FERT",
+      "slug": "mda-fert",
+      "tags": [
+       "Manufacturer",
+       "Operator",
+       "Institute",
+       "Subsidy",
+       "Fertilizer"
+      ]
+     },
+     "highlight": {},
+     "id": "LqKpG54BXu-iUKXq61Sa"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "All"
+      ],
+      "briefDescription": "The scheme aims to provide social security pensions to divyangjans aged 18 and above who belong to a poor family (BPL) i",
+      "level": "Central",
+      "nodalDepartmentName": "Department of Rural Development",
+      "nodalMinistryName": "Ministry Of Rural Development",
+      "priority": 1,
+      "schemeCategory": [
+       "Social welfare & Empowerment"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Indira Gandhi National Disability Pension Scheme",
+      "schemeShortTitle": "IGNDPS",
+      "slug": "igndps",
+      "tags": [
+       "Differently Abled",
+       "Pension",
+       "Below Poverty Line - BPL"
+      ]
+     },
+     "highlight": {},
+     "id": "jxgdIJ4B5uF80_MGOmpz"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "Dadra & Nagar Haveli and Daman & Diu"
+      ],
+      "briefDescription": "The scheme is implemented by the Social Welfare Department, aims to provide financial assistance to widows aged between ",
+      "level": "State",
+      "nodalDepartmentName": "Social Welfare Department",
+      "priority": 1,
+      "schemeCategory": [
+       "Social welfare & Empowerment"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Pension Scheme to Widow- DNH & DD",
+      "schemeShortTitle": "PSW",
+      "slug": "psw",
+      "tags": [
+       "Widow"
+      ]
+     },
+     "highlight": {},
+     "id": "nKJyCJ4BXu-iUKXqjlPl"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "All"
+      ],
+      "briefDescription": "PM VIKAS is a Central sector scheme that focuses on socio-economic empowerment of six notified minorities in the country",
+      "level": "Central",
+      "nodalMinistryName": "Ministry Of Minority Affairs",
+      "priority": 1,
+      "schemeCategory": [
+       "Skills & Employment",
+       "Social welfare & Empowerment",
+       "Education & Learning",
+       "Business & Entrepreneurship"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Pradhan Mantri Virasat ka Samvardhan",
+      "schemeShortTitle": "PM VIKAS",
+      "slug": "pm-vikas",
+      "tags": [
+       "Skill Development",
+       "Women Entrepeneurship",
+       "Education Of School Dropouts",
+       "Socio-economic Empowerment",
+       "Minorities"
+      ]
+     },
+     "highlight": {},
+     "id": "S6IT_Z0BXu-iUKXqRVNs"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "All"
+      ],
+      "briefDescription": "A welfare scheme by the Department of Military Affairs, MoD under which rigorous military training will be imparted to t",
+      "level": "Central",
+      "nodalMinistryName": "Ministry Of Defence",
+      "priority": 1,
+      "schemeCategory": [
+       "Skills & Employment"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Agnipath Yojana",
+      "schemeShortTitle": "AY",
+      "slug": "ay",
+      "tags": [
+       "Youth",
+       "Armed Forces",
+       "Military",
+       "Agniveer",
+       "Employment",
+       "Indian Navy",
+       "Indian Air Force",
+       "Indian Army"
+      ]
+     },
+     "highlight": {},
+     "id": "7BgR950B5uF80_MGpmin"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "Assam"
+      ],
+      "briefDescription": "The scheme aims to provide financial grants to meritorious ST (P)/OBC/MOBC students in Assam who secure high marks in Ma",
+      "level": "State",
+      "nodalDepartmentName": "Welfare of Plain Tribes and Backward Classes Department",
+      "priority": 1,
+      "schemeCategory": [
+       "Education & Learning"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Special Incentive to ST (P)/OBC/MOBC Meritorious Students",
+      "schemeShortTitle": "SISTPOMMS",
+      "slug": "sistpomms",
+      "tags": [
+       "Incentive",
+       "Student",
+       "School",
+       "Education",
+       "Scheduled Tribe",
+       "Other Backward Class",
+       "Merit"
+      ]
+     },
+     "highlight": {},
+     "id": "raIFuZ0BXu-iUKXqxVFN"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "Tamil Nadu"
+      ],
+      "briefDescription": "The scheme offers loans to farmers covering up to 90% of the cost of a power tiller, with an interest rate between 11% a",
+      "level": "State",
+      "nodalDepartmentName": "Co-operation, Food and Consumer Protection Department",
+      "priority": 1,
+      "schemeCategory": [
+       "Banking,Financial Services and Insurance"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Primary Cooperative Agriculture and Rural Development Bank: For Power Tiller",
+      "schemeShortTitle": "PCARDBPT",
+      "slug": "pcardbpt",
+      "tags": [
+       "Power Tiller",
+       "Loan",
+       "Farmer",
+       "Agriculture And Rural Development Bank",
+       "Farming Equipment"
+      ]
+     },
+     "highlight": {},
+     "id": "p8czlZ0B0AGc0F0ikwx0"
+    },
+    {
+     "fields": {
+      "beneficiaryState": [
+       "All"
+      ],
+      "briefDescription": "This scheme promotes cultural activities across states and fosters unity while providing opportunities for creative expr",
+      "level": "Central",
+      "nodalMinistryName": "Ministry Of Culture",
+      "priority": 1,
+      "schemeCategory": [
+       "Sports & Culture"
+      ],
+      "schemeCloseDate": null,
+      "schemeFor": "Individual",
+      "schemeName": "Financial Assistance for Tagore Cultural Complexes (TCC)",
+      "schemeShortTitle": "FAFTCC",
+      "slug": "faftcc",
+      "tags": [
+       "Tagore",
+       "Music",
+       "Dance",
+       "Art And Culture"
+      ]
+     },
+     "highlight": {},
+     "id": "TKJtrp0BXu-iUKXqq1G_"
+    }
+   ],
+   "page": {
+    "from": 0,
+    "pageNumber": 0,
+    "size": 10,
+    "total": 5204,
+    "totalPages": 521
+   }
+  },
+  "sortedBy": "multiple_sort",
+  "summary": {
+   "appliedFilters": [],
+   "disabledFilters": [],
+   "query": "",
+   "sortOptions": [
+    {
+     "id": "multiple_sort",
+     "label": "Relevance"
+    },
+    {
+     "id": "schemename-asc",
+     "label": "Scheme Name (A->Z)"
+    },
+    {
+     "id": "schemename-desc",
+     "label": "Scheme Name (Z->A)"
+    }
+   ],
+   "total": 5204
+  }
+ },
+ "error": "null",
+ "errorDescription": "",
+ "status": "Success",
+ "statusCode": 200
+}
