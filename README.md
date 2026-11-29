@@ -1,7 +1,9 @@
 # Haqdar AI — *Hakk se, apni yojana*
 
 A free, voice-first assistant that tells a citizen which government schemes they qualify for, why, and which
-documents to bring, in Hindi, Hinglish or English, with an official myScheme / .gov.in link on every answer.
+documents to bring, in Hindi, Hinglish, English or nine more Indian languages (Marathi, Bengali, Gujarati, Punjabi,
+Odia, Tamil, Telugu, Kannada, Malayalam; detected from the script), with an official myScheme / .gov.in link on
+every answer.
 
 **What makes it different:** eligibility is decided by **deterministic rules** over structured criteria. The LLM
 only explains the result and must cite a retrieved chunk for every claim, so it cannot make up eligibility.

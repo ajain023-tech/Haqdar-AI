@@ -13,7 +13,8 @@ from typing import Optional, Tuple
 import httpx
 
 SARVAM_BASE = "https://api.sarvam.ai"
-LANG_CODES = {"hi": "hi-IN", "hinglish": "hi-IN", "en": "en-IN"}
+LANG_CODES = {"hi": "hi-IN", "hinglish": "hi-IN", "en": "en-IN", "mr": "mr-IN", "bn": "bn-IN", "gu": "gu-IN",
+              "pa": "pa-IN", "or": "od-IN", "ta": "ta-IN", "te": "te-IN", "kn": "kn-IN", "ml": "ml-IN"}
 
 
 class Speech:

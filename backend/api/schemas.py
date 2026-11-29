@@ -37,7 +37,7 @@ class Profile(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     session_id: Optional[str] = None
-    lang: Optional[Literal["en", "hi", "hinglish", "auto"]] = "auto"
+    lang: Optional[Literal["en", "hi", "hinglish", "mr", "bn", "gu", "pa", "or", "ta", "te", "kn", "ml", "auto"]] = "auto"
     profile: Optional[Profile] = None
     stream: bool = True
 
