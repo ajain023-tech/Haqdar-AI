@@ -6,7 +6,7 @@ const API = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 export const revalidate = 86400;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const pages: MetadataRoute.Sitemap = ["", "/check", "/coverage", "/family", "/helper"].map((p) => ({
+  const pages: MetadataRoute.Sitemap = ["", "/browse", "/check", "/coverage", "/family", "/helper"].map((p) => ({
     url: `${SITE}${p}`, changeFrequency: "weekly", priority: p ? 0.6 : 1,
   }));
   if (!API) return pages;

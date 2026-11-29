@@ -169,3 +169,8 @@ export async function batchEligibility(profiles: (Profile & { ref?: string })[],
 export function grievance(slug: string, issue: string, details: string, lang: "en" | "hi"): Promise<GrievanceDraft> {
   return json("/grievance", { method: "POST", body: JSON.stringify({ slug, issue, details: details || undefined, lang }) });
 }
+
+export async function schemeList(state?: string): Promise<{ slug: string; name: string; state: string | null; category: string | null }[]> {
+  const qs = state ? `?state=${encodeURIComponent(state)}` : "";
+  return (await json<{ schemes: { slug: string; name: string; state: string | null; category: string | null }[] }>(`/schemes${qs}`)).schemes;
+}
