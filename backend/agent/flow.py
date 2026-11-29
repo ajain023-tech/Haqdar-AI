@@ -27,6 +27,7 @@ from backend.core.config import Settings, get_settings
 from backend.core.lang import detect_lang
 from backend.core.tracing import Trace
 from backend.core.usage import record_query
+from backend.features.household import closing
 from backend.providers.embeddings import Embedder, get_embedder
 from backend.providers.llm import LLM, FakeLLM, get_fast_llm, get_llm
 from backend.providers.reranker import Reranker, get_reranker
@@ -312,6 +313,7 @@ class Agent:
                 "source_url": s.get("source_url"), "last_checked": s.get("last_checked"),
                 "verification": s.get("verification"), "benefit_amount": s.get("benefit_amount"),
                 "apply_mode": (s.get("tags") or {}).get("applicationMode") or [],
+                **closing(s),
             })
         return cards
 

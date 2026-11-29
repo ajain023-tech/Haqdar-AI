@@ -55,6 +55,11 @@ export default function SchemePage() {
         </div>
       </header>
 
+      {s.closes_on && (
+        <p className={`card font-medium ${s.closed ? "border-rose-300 bg-rose-50 text-rose-900" : "border-amber-300 bg-amber-50 text-amber-900"}`}>
+          {s.closed ? t.closedOn : t.closesOn}: {formatDate(s.closes_on, lang)}
+        </p>
+      )}
       {s.benefits && <p className="card text-stone-800">{s.benefits}</p>}
 
       {s.evidence && Object.keys(s.evidence).length > 0 && (
@@ -114,6 +119,7 @@ export default function SchemePage() {
         {s.source_url && (
           <a href={s.source_url} target="_blank" rel="noopener noreferrer" className="btn-primary">{t.officialLink} ↗</a>
         )}
+        <Link href={`/grievance?slug=${encodeURIComponent(s.slug)}`} className="btn-secondary">{t.grievanceLink}</Link>
         {s.pdf_url && (
           <a href={s.pdf_url} target="_blank" rel="noopener noreferrer" className="btn-secondary">Guidelines (PDF) ↗</a>
         )}

@@ -47,6 +47,11 @@ export function SchemeCard({ card }: { card: Card }) {
         )}
       </div>
 
+      {card.closes_on && (
+        <p className={`text-sm font-medium ${card.closed ? "text-rose-800" : "text-amber-800"}`}>
+          {card.closed ? t.closedOn : t.closesOn}: {formatDate(card.closes_on, lang)}
+        </p>
+      )}
       {card.benefit_amount ? (
         <p className="text-sm font-semibold text-emerald-800">≈ {inr(card.benefit_amount, lang)}</p>
       ) : null}

@@ -45,3 +45,9 @@ textarea::placeholder {
     display: none;
   }
 }
+
+@media print {
+  .no-print, footer, form { display: none !important; }
+  .print-block { break-inside: avoid; page-break-after: always; border: none; box-shadow: none; }
+  body { background: white; }
+}
