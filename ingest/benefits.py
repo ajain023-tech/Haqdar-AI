@@ -20,8 +20,12 @@ _MONTH = re.compile(r"per\s+month|/\s*month|monthly|a\s+month|प्रति\s*
 _YEAR = re.compile(r"per\s+(?:annum|year)|/\s*(?:year|annum)|annually|yearly|a\s+year|p\.?\s?a\.?\b|प्रति\s*वर्ष|सालाना|वार्षिक", re.I)
 _NOT_A_GRANT = re.compile(r"loan|credit|interest|premium|insured|insurance cover|sum assured|cover of|"
                           r"turnover|income (?:limit|ceiling|up to|not exceed)|annual income|family income|"
-                          r"fee of|fees|deposit|contribution|project cost|investment|capital|ऋण|लोन|बीमा",
+                          r"fee of|fees|deposit|contribution|project cost|investment|capital|ऋण|लोन|बीमा|"
+                          r"award|prize|puraskar|पुरस्कार|savings|saving scheme|invest",
                           re.I)
+# Money paid only if something happens (death, accident, disability from an accident): not "money you get".
+_CONTINGENT = re.compile(r"in the event of|in case of (?:the )?(?:death|accident)|death of|deceased|accidental|"
+                         r"funeral|last rites|मृत्यु|दुर्घटना", re.I)
 MAX_REASONABLE = 5_000_000   # ignore project costs and the like
 
 
@@ -43,6 +47,8 @@ def _to_int(num: str, unit: Optional[str]) -> Optional[int]:
 def estimate_amount(text: Optional[str]) -> Optional[int]:
     """Rupees per year of the first grant-like amount in `text`, else None."""
     if not text:
+        return None
+    if _CONTINGENT.search(text[:600]):
         return None
     prev_end = 0
     for m in _AMOUNT.finditer(text):

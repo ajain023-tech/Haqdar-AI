@@ -256,25 +256,31 @@ def nearest_matches(items, verdicts, by_id) -> None:
 
 
 def money_total(verdicts, by_id) -> Dict[str, Any]:
-    """"You may be eligible for ₹X/year": stated cash benefits of eligible schemes (+ what "maybe" could add).
+    """"You may be eligible for ₹X/year": a conservative estimate (see features.household.countable_amount).
 
-    One scheme per name (the same scheme is sometimes listed twice). An estimate: the cards link the
-    official pages, and amounts are read from each scheme's benefits text.
+    One scheme per name. "maybe" adds what the same rule would count once the missing answers are given.
     """
+    from backend.features.household import MONEY_CAP, countable_amount
+
     def total(kind):
         seen, amt, n = set(), 0, 0
         for v in verdicts:
+            if v.verdict != kind:
+                continue
             s = by_id[v.scheme_id]
             key = s["name"].lower()
-            if v.verdict == kind and s.get("benefit_amount") and key not in seen and not closing(s).get("closed"):
+            probe = v if kind == "eligible" else type("V", (), {"verdict": "eligible", "reasons": [1, 2]})()
+            add = countable_amount(s, probe)
+            if add and key not in seen:
                 seen.add(key)
-                amt += int(s["benefit_amount"])
+                amt += add
                 n += 1
         return amt, n
     eligible, n_e = total("eligible")
     maybe, n_m = total("maybe")
     return {"eligible_total": eligible, "eligible_schemes": n_e, "maybe_total": maybe, "maybe_schemes": n_m,
-            "currency": "INR", "note": "estimate from official benefit text; yearly where stated"}
+            "currency": "INR", "note": f"estimate: cash benefits up to ₹{MONEY_CAP:,}/year from schemes you match "
+                                       f"on two or more conditions, read from the official benefit text"}
 
 
 @app.post("/search")

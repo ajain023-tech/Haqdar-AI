@@ -105,3 +105,21 @@ def test_api_check_coverage_and_money(store):
     assert body["money"]["eligible_total"] >= 25000
     ksy = next(s for s in body["schemes"] if s["slug"] == "ksy")
     assert ksy["benefit_amount"] == 25000
+
+
+def test_age_only_match_is_maybe_unless_a_person_wrote_the_rules():
+    auto = {"id": 9, "slug": "a", "name": "A", "verification": "auto",
+            "criteria": {"states": ["ALL"], "age": {"min": 18, "max": 70}, "_extracted_by": "myscheme_tags+regex"}}
+    v = evaluate_one({"age": 40}, auto)
+    assert v.verdict == "maybe" and "general conditions" in v.reasons[-1]
+    drafted = dict(auto, criteria=dict(auto["criteria"], _extracted_by="manual-draft"))
+    assert evaluate_one({"age": 40}, drafted).verdict == "eligible"
+    assert evaluate_one({"age": 40}, dict(auto, verification="verified")).verdict == "eligible"
+    specific = dict(auto, criteria=dict(auto["criteria"], gender="female"))
+    assert evaluate_one({"age": 40, "gender": "female"}, specific).verdict == "eligible"
+
+
+def test_contingent_awards_and_savings_are_not_benefits():
+    assert estimate_amount("Rs 2,00,000 in the event of the worker's death") is None
+    assert estimate_amount("The Award carries a cash amount of Rs 2,00,000") is None
+    assert estimate_amount("Maximum deposit of Rs 2 lakh in the savings certificate") is None

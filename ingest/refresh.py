@@ -107,11 +107,18 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
     if not rec:
         return {"slug": slug, "status": "parse_failed"}
     scheme = rec["scheme"]
+    info = official_info(slug)
+    listed = (info.get("listing") or {}).get("state") if info else None
+    if listed and listed != scheme["state"]:
+        # The listing's state is authoritative: some scheme JSON omits it, which made state schemes look central.
+        scheme["state"] = listed
+        crit = scheme.get("criteria") or {}
+        if crit.get("states") is not None:
+            scheme["criteria"] = dict(crit, states=["ALL"] if listed == "ALL" else [listed])
     if STATE.lower() != "any" and scheme["state"] not in ("ALL", normalise_state(STATE)):
         return {"slug": slug, "status": "out_of_scope"}
     en = rec["sections"].get("en", {})
     scheme["sections"] = {k: en[k] for k in KEPT_SECTIONS if en.get(k)}
-    info = official_info(slug)
     if info:
         scheme["tags"] = info["tags"]
         if info["listing"].get("close_date"):
@@ -121,8 +128,9 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
     existing = store.get_scheme(slug)
     if existing and existing.get("content_hash") == new_hash:
         crit = existing.get("criteria") or {}
-        if existing.get("state") != scheme["state"] and crit.get("states") and "ALL" not in crit["states"]:
-            crit = dict(crit, states=[scheme["state"]])   # spelling fixed upstream (canonical states)
+        if existing.get("state") != scheme["state"] and crit.get("states") is not None:
+            # state corrected upstream (canonical spelling, or the listing's state for a "central" row)
+            crit = dict(crit, states=["ALL"] if scheme["state"] == "ALL" else [scheme["state"]])
             store.set_criteria(slug, crit)
         # Schemes loaded before the official tags existed get them once (hand-verified ones are kept).
         if info and existing.get("verification") != "verified" and \
@@ -133,7 +141,7 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
                           verification=existing.get("verification")), rec["sections"], store=store)
         # Metadata can be new while the text is not (tags crawled later, amount parser added, ...).
         meta = {k: scheme.get(k) for k in ("tags", "benefit_amount", "sections", "state")
-                if scheme.get(k) not in (None, {}) and existing.get(k) != scheme.get(k)}
+                if existing.get(k) != scheme.get(k) and (scheme.get(k) not in (None, {}) or k == "benefit_amount")}
         if meta:
             store.update_meta(slug, meta)
         return {"slug": slug, "status": "unchanged"}
