@@ -9,3 +9,5 @@ pydantic>=2.6
 pypdf>=4.0
 numpy>=1.24
 python-multipart>=0.0.9
+onnxruntime>=1.17
+tokenizers>=0.15

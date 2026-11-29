@@ -2,10 +2,14 @@ name: daily-refresh
 # Re-check schemes every night (03:30 IST): content_hash diff, re-extract + re-embed only what changed,
 # mark missing schemes inactive, write one change_log row for the "Recently updated" panel.
 #
-#   plan      discover (search listing + sitemap + seed), pick tonight's schemes, split into groups
+#   plan      discover (search listing + sitemap + seed) + myScheme's official eligibility tags,
+#             pick tonight's schemes, split into groups
 #   fetch     one job per group, ONE AT A TIME (max-parallel: 1): same request rate to myScheme as a
 #             single crawler. Central schemes every night; state schemes rotate, each every 3rd night.
-#   finalize  one change_log row, absent-from-listing -> inactive, 30-day stale, embedding backfill
+#   finalize  one change_log row, absent-from-listing -> inactive, 30-day stale, embedding backfill,
+#             then a batched LLM pass (5 schemes per call) for income / land limits and benefit amounts
+#
+# Embeddings: free multilingual-e5-small (EMBED_PROVIDER=e5) run on the runner's CPU.
 #
 # The raw page cache is restored and saved per group, and saved even when a job fails or times out,
 # so a re-run continues where the last one stopped (pages younger than ~20 h are not fetched again).
@@ -24,11 +28,12 @@ concurrency:
 
 env:
   HAQDAR_STATE: any            # central schemes + every state; set a state name to limit the run
+  EMBED_PROVIDER: e5           # free self-hosted embeddings -> chunks.embedding_e5
 
 jobs:
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       groups: ${{ steps.plan.outputs.groups }}
     steps:
@@ -38,6 +43,8 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Official eligibility tags (gender, caste, occupation, ...; ~100 listing requests)
+        run: python -m ingest.scraper --tags || echo "tag crawl failed; criteria fall back to text"
       - name: Plan tonight's slug groups
         id: plan
         run: |
@@ -53,12 +60,13 @@ jobs:
           path: |
             data/groups/
             data/all_slugs.jsonl
+            data/scheme_tags.json
           if-no-files-found: warn
 
   fetch:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 120         # ~600 pages x ~6.5 s = ~65 min; well under the 6 h job limit
+    timeout-minutes: 120         # ~600 schemes x ~3 s (JSON fetch) + embedding; well under the 6 h job limit
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -73,8 +81,15 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -r requirements.txt -r ingest/requirements.txt
-      - run: python -m playwright install --with-deps chromium
+      - name: Install (CPU torch + sentence-transformers for e5)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt -r ingest/requirements.txt "sentence-transformers>=3.0"
+      - name: Cache the e5 model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-multilingual-e5-small
       - uses: actions/download-artifact@v4
         with:
           name: refresh-plan
@@ -117,7 +132,15 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -r requirements.txt
+      - name: Install (CPU torch + sentence-transformers for e5)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt -r ingest/requirements.txt "sentence-transformers>=3.0"
+      - name: Cache the e5 model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-multilingual-e5-small
       - uses: actions/download-artifact@v4
         with:
           name: refresh-plan
@@ -131,6 +154,18 @@ jobs:
         run: |
           if [ -z "$DATABASE_URL" ]; then echo "set the DATABASE_URL secret"; exit 1; fi
           python -m ingest.refresh --finalize data/reports --discovered data/groups/discovered.txt
-      - name: Backfill embeddings (chunks saved while the daily embedding quota was used up)
+      - name: Backfill embeddings (anything saved without a vector)
         if: always()
-        run: python -m scripts.backfill_embeddings --max 800
+        run: python -m scripts.backfill_embeddings
+      - name: Restore raw page cache (criteria pass reads eligibility text)
+        if: always()
+        uses: actions/cache/restore@v4
+        with:
+          path: data/raw/myscheme
+          key: myscheme-raw-${{ github.run_id }}-final
+          restore-keys: myscheme-raw-${{ github.run_id }}-
+      - name: Batched criteria extraction (free LLM tier, up to 150 calls)
+        if: always() && env.GEMINI_API_KEY != ''
+        env:
+          LLM_WAIT_ON_LIMIT: "1"
+        run: python -m ingest.criteria_batch --max-calls 150

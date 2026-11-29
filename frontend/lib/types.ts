@@ -11,9 +11,12 @@ export interface Profile {
   occupation?: string;
   annual_income?: number;
   land_acres?: number;
-  social_category?: "SC" | "ST" | "OBC" | "General";
+  social_category?: "SC" | "ST" | "OBC" | "General" | "EWS";
   disability?: boolean;
   bpl?: boolean;
+  marital_status?: "never_married" | "married" | "widowed" | "divorced" | "separated";
+  residence?: "rural" | "urban";
+  minority?: boolean;
 }
 
 export interface Citation {
@@ -50,6 +53,8 @@ export interface SchemeCard {
   source_url: string | null;
   last_checked: string | null;
   verification: Verification | null;
+  benefit_amount?: number | null;
+  apply_mode?: string[];
 }
 
 export interface FollowUp {
@@ -89,6 +94,17 @@ export interface EligibilityItem {
   source_url: string | null;
   last_checked: string | null;
   verification: Verification | null;
+  benefit_amount?: number | null;
+  documents_required?: string[];
+  apply_mode?: string[];
+  state?: string | null;
+}
+
+export interface Money {
+  eligible_total: number;
+  eligible_schemes: number;
+  maybe_total: number;
+  maybe_schemes: number;
 }
 
 export interface EligibilityResponse {
@@ -96,6 +112,31 @@ export interface EligibilityResponse {
   counts: Record<Verdict, number>;
   schemes: EligibilityItem[];
   follow_up: FollowUp | null;
+  money?: Money | null;
+}
+
+export interface CheckResult {
+  verdict: "official" | "similar" | "not_found";
+  named: string | null;
+  matches: { slug: string; name: string; state: string | null; source_url: string | null; match: number }[];
+  red_flags: string[];
+  advice: string;
+}
+
+export interface CoverageRow {
+  state: string;
+  schemes: number;
+  with_rules: number;
+  verified: number;
+  stale: number;
+  with_amount: number;
+}
+
+export interface Coverage {
+  total: Omit<CoverageRow, "state">;
+  states_covered: number;
+  states: CoverageRow[];
+  official_total: number | null;
 }
 
 export interface SchemeDetail {

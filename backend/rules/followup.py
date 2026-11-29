@@ -12,8 +12,8 @@ from typing import Dict, List, Optional
 from backend.rules.engine import Verdict
 
 # Easier questions first when scores tie.
-EASE = ["state", "age", "gender", "occupation", "bpl", "annual_income", "social_category", "land_acres",
-        "disability"]
+EASE = ["state", "age", "gender", "occupation", "bpl", "annual_income", "social_category", "marital_status",
+        "residence", "land_acres", "disability", "minority"]
 
 QUESTIONS: Dict[str, Dict[str, str]] = {
     "state": {"en": "Which state do you live in?", "hi": "आप किस राज्य में रहते हैं?",
@@ -36,11 +36,20 @@ QUESTIONS: Dict[str, Dict[str, str]] = {
                    "hinglish": "Kya aapke paas disability certificate hai?"},
     "bpl": {"en": "Does your family have a BPL card?", "hi": "क्या आपके परिवार के पास बीपीएल कार्ड है?",
             "hinglish": "Kya aapke parivar ke paas BPL card hai?"},
+    "marital_status": {"en": "Are you married, unmarried, widowed or divorced?",
+                       "hi": "आप विवाहित, अविवाहित, विधवा/विधुर या तलाकशुदा हैं?",
+                       "hinglish": "Aap shaadishuda, unmarried, vidhwa/vidhur ya talaakshuda hain?"},
+    "residence": {"en": "Do you live in a village (rural) or a town/city (urban)?",
+                  "hi": "आप गाँव में रहते हैं या शहर में?", "hinglish": "Aap gaon mein rehte hain ya shehar mein?"},
+    "minority": {"en": "Do you belong to a religious minority (Muslim, Christian, Sikh, Buddhist, Jain, Parsi)?",
+                 "hi": "क्या आप अल्पसंख्यक समुदाय (मुस्लिम, ईसाई, सिख, बौद्ध, जैन, पारसी) से हैं?",
+                 "hinglish": "Kya aap minority community (Muslim, Christian, Sikh, Buddhist, Jain, Parsi) se hain?"},
 }
 # Quick-reply chips the UI can show under the question.
 OPTIONS: Dict[str, List[str]] = {
     "gender": ["female", "male"], "bpl": ["yes", "no"], "disability": ["yes", "no"],
-    "social_category": ["General", "OBC", "SC", "ST"],
+    "social_category": ["General", "OBC", "SC", "ST"], "minority": ["yes", "no"],
+    "marital_status": ["married", "unmarried", "widowed", "divorced"], "residence": ["rural", "urban"],
 }
 
 
