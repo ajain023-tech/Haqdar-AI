@@ -290,6 +290,15 @@ def search(req: SearchRequest):
     return res.to_dict()
 
 
+@app.get("/schemes")
+def scheme_list(state: Optional[str] = None) -> Dict[str, Any]:
+    """Every active scheme (slug, name, state, last update): the frontend sitemap and simple browsing."""
+    rows = get_store().list_schemes(state=state)
+    return {"count": len(rows), "schemes": [
+        {"slug": s["slug"], "name": s["name"], "state": s.get("state"), "category": s.get("category"),
+         "updated_at": s.get("updated_at") or s.get("last_checked")} for s in rows]}
+
+
 @app.get("/schemes/{slug}")
 def scheme_detail(slug: str):
     s = get_store().get_scheme(slug)

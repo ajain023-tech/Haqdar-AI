@@ -5,8 +5,9 @@ import { Shell } from "@/components/Shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://haqdar-ai-two.vercel.app"),
   title: "Haqdar AI — Hakk se, apni yojana",
-  description: "Find government schemes you qualify for, in Hindi, Hinglish or English, with official links.",
+  description: "Find the government schemes you qualify for, from every state and central ministry, in Hindi, English or any Indian language, with official links.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icons/icon.svg", apple: "/icons/icon-192.png" },
   appleWebApp: { capable: true, title: "Haqdar AI", statusBarStyle: "default" },
