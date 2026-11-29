@@ -121,6 +121,9 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
     existing = store.get_scheme(slug)
     if existing and existing.get("content_hash") == new_hash:
         crit = existing.get("criteria") or {}
+        if existing.get("state") != scheme["state"] and crit.get("states") and "ALL" not in crit["states"]:
+            crit = dict(crit, states=[scheme["state"]])   # spelling fixed upstream (canonical states)
+            store.set_criteria(slug, crit)
         # Schemes loaded before the official tags existed get them once (hand-verified ones are kept).
         if info and existing.get("verification") != "verified" and \
                 "myscheme_tags" not in str(crit.get("_extracted_by", "")):
@@ -129,7 +132,7 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
         index_scheme(dict(scheme, criteria=crit, content_hash=new_hash,
                           verification=existing.get("verification")), rec["sections"], store=store)
         # Metadata can be new while the text is not (tags crawled later, amount parser added, ...).
-        meta = {k: scheme.get(k) for k in ("tags", "benefit_amount", "sections")
+        meta = {k: scheme.get(k) for k in ("tags", "benefit_amount", "sections", "state")
                 if scheme.get(k) not in (None, {}) and existing.get(k) != scheme.get(k)}
         if meta:
             store.update_meta(slug, meta)

@@ -1,7 +1,8 @@
 // API client for the Haqdar backend, with a contract-based mock fallback.
 import { mockChat, mockEligibility, mockScheme, mockUpdates, mockVoice } from "./mock";
 import type {
-  ChatEvent, CheckResult, Coverage, EligibilityResponse, Lang, Profile, SchemeDetail, UpdateRow, VoiceResult,
+  ChatEvent, CheckResult, Coverage, EligibilityResponse, GrievanceDraft, HouseholdResult, Lang, MemberResult, Profile,
+  SchemeDetail, UpdateRow, VoiceResult,
 } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
@@ -153,4 +154,18 @@ export function coverage(): Promise<Coverage> {
       official_total: 5204 });
   }
   return json("/coverage");
+}
+
+/** One family: shared facts + each member's own fields -> per-member schemes and a household total. */
+export function household(shared: Profile, members: (Profile & { label?: string })[], lang: Lang = "en"): Promise<HouseholdResult> {
+  return json("/household", { method: "POST", body: JSON.stringify({ shared, members, lang }) });
+}
+
+/** Helper mode: up to 100 profiles at once (ref = row number / code, never a name). */
+export async function batchEligibility(profiles: (Profile & { ref?: string })[], lang: Lang = "en"): Promise<MemberResult[]> {
+  return (await json<{ results: MemberResult[] }>("/eligibility/batch", { method: "POST", body: JSON.stringify({ profiles, lang }) })).results;
+}
+
+export function grievance(slug: string, issue: string, details: string, lang: "en" | "hi"): Promise<GrievanceDraft> {
+  return json("/grievance", { method: "POST", body: JSON.stringify({ slug, issue, details: details || undefined, lang }) });
 }

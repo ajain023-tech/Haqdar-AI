@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnswerText, SchemeCard, Sources } from "@/components/SchemeCard";
 import { usePrefs } from "@/components/Prefs";
+import { NewForYou } from "@/components/NewForYou";
 import { UpdatesPanel } from "@/components/UpdatesPanel";
 import { ListenButton, VoiceInput } from "@/components/VoiceInput";
 import { ApiError, chat } from "@/lib/api";
@@ -110,6 +111,7 @@ export default function Home() {
       {msgs.length === 0 && (
         <section className="space-y-4">
           <p className="text-lg text-stone-700">{t.subtitle}</p>
+          <NewForYou />
           {savedLink && <a href={savedLink} className="btn-primary">{t.useSaved} →</a>}
           <div className="flex flex-col gap-2">
             {t.examples.map((ex) => (

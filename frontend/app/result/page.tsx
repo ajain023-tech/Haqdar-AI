@@ -67,7 +67,8 @@ function Result() {
             {items.slice(0, 20).map((s) => (
               <Link key={s.slug} href={`/scheme/${encodeURIComponent(s.slug)}`} className="card block hover:border-emerald-400">
                 <p className="font-medium">{s.name}
-                  {s.benefit_amount ? <span className="ml-2 text-sm font-semibold text-emerald-800">≈ {inr(s.benefit_amount, lang)}</span> : null}
+                  {s.benefit_amount && !s.closed ? <span className="ml-2 text-sm font-semibold text-emerald-800">≈ {inr(s.benefit_amount, lang)}</span> : null}
+                  {s.closes_on ? <span className={`ml-2 text-xs ${s.closed ? "text-rose-800" : "text-amber-800"}`}>{s.closed ? t.closedOn : t.closesOn} {formatDate(s.closes_on, lang)}</span> : null}
                 </p>
                 {s.reasons.length > 0 && <p className="text-sm text-stone-600">{s.reasons.join(" · ")}</p>}
                 {s.missing.length > 0 && (

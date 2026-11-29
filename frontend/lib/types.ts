@@ -55,6 +55,8 @@ export interface SchemeCard {
   verification: Verification | null;
   benefit_amount?: number | null;
   apply_mode?: string[];
+  closes_on?: string | null;
+  closed?: boolean | null;
 }
 
 export interface FollowUp {
@@ -100,6 +102,33 @@ export interface EligibilityItem {
   state?: string | null;
   category?: string | null;
   nearest?: { slug: string; name: string; verdict: Verdict } | null;
+  closes_on?: string | null;
+  closed?: boolean | null;
+}
+
+export interface MemberResult {
+  label?: string;
+  ref?: string;
+  profile: Profile;
+  eligible: { slug: string; name: string; benefit_amount?: number | null; reasons: string[]; closes_on?: string;
+              source_url?: string | null; documents_required?: string[] }[];
+  maybe: { slug: string; name: string; missing: string[] }[];
+  counts: { eligible: number; maybe: number };
+  money: { eligible_total: number };
+}
+
+export interface HouseholdResult {
+  members: MemberResult[];
+  money: { eligible_total: number };
+}
+
+export interface GrievanceDraft {
+  subject: string;
+  letter: string;
+  common_reasons: string[];
+  next_steps: string[];
+  file_at: string;
+  office: string;
 }
 
 export interface Money {
@@ -163,6 +192,8 @@ export interface SchemeDetail {
   evidence?: Record<string, string>;
   apply_mode?: string[];
   benefit_amount?: number | null;
+  closes_on?: string | null;
+  closed?: boolean | null;
 }
 
 export interface UpdateRow {

@@ -7,6 +7,10 @@
     GET  /schemes/{slug}  scheme detail, documents, source, last checked, verification
     GET  /updates         recent change log
     POST /check           fake-scheme checker: does the scheme in a forwarded message exist?
+    POST /household       one family: shared facts + each member's own eligibility, household total
+    POST /eligibility/batch  helper mode for CSC / NGO workers: up to 100 profiles at once
+    POST /grievance       rejected / delayed / unpaid: common reasons + a CPGRAMS-ready letter
+    GET|POST /whatsapp/webhook  WhatsApp Cloud API bot (inert until WHATSAPP_* are set)
     GET  /coverage        schemes loaded per state, with rules, verified
     POST /admin/ingest    trigger re-crawl / re-load (X-Admin-Token)
     GET  /health          liveness, used to keep the free server warm
@@ -21,13 +25,14 @@ import logging
 import threading
 from typing import Any, Dict, Iterator, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from backend.agent.flow import Agent, AgentConfig
-from backend.api.schemas import (CheckRequest, ChatRequest, EligibilityRequest, EligibilityResponse, IngestRequest,
-                                 SearchRequest)
+from backend.api.schemas import (BatchRequest, CheckRequest, ChatRequest, EligibilityRequest, EligibilityResponse,
+                                 GrievanceRequest, HouseholdRequest, IngestRequest, SearchRequest)
+from backend.features.household import closing
 from backend.core import usage
 from backend.core.config import get_settings
 from backend.core.ratelimit import RateLimitMiddleware
@@ -101,6 +106,54 @@ def check(req: CheckRequest) -> Dict[str, Any]:
 
 
 _check_index = None
+
+
+@app.post("/household")
+def household_endpoint(req: HouseholdRequest) -> Dict[str, Any]:
+    from backend.features.household import household
+    members = [m.model_dump(exclude_none=True) for m in req.members]
+    return household(get_store(), members, req.shared.model_dump(exclude_none=True), req.lang)
+
+
+@app.post("/eligibility/batch")
+def eligibility_batch(req: BatchRequest) -> Dict[str, Any]:
+    from backend.features.household import batch
+    return {"results": batch(get_store(), [p.model_dump(exclude_none=True) for p in req.profiles], req.lang)}
+
+
+@app.get("/whatsapp/webhook")
+def whatsapp_verify(request: Request):
+    """Meta's subscription handshake: echo hub.challenge when the verify token matches."""
+    from backend.features import whatsapp
+    q = request.query_params
+    if not whatsapp.configured():
+        raise HTTPException(503, "WhatsApp is not configured on this server.")
+    if q.get("hub.mode") == "subscribe" and q.get("hub.verify_token") == whatsapp._env("WHATSAPP_VERIFY_TOKEN"):
+        return PlainTextResponse(q.get("hub.challenge", ""))
+    raise HTTPException(403, "verification failed")
+
+
+@app.post("/whatsapp/webhook")
+async def whatsapp_incoming(request: Request, background: BackgroundTasks,
+                            x_hub_signature_256: str = Header("")):
+    from backend.features import whatsapp
+    if not whatsapp.configured():
+        raise HTTPException(503, "WhatsApp is not configured on this server.")
+    body = await request.body()
+    if not whatsapp.verify_signature(body, x_hub_signature_256):
+        raise HTTPException(401, "bad signature")
+    payload = json.loads(body or b"{}")
+    background.add_task(whatsapp.handle, payload)   # 200 right away; Meta retries slow webhooks
+    return {"ok": True}
+
+
+@app.post("/grievance")
+def grievance(req: GrievanceRequest) -> Dict[str, Any]:
+    from backend.features.grievance import draft
+    s = get_store().get_scheme(req.slug)
+    if not s:
+        raise HTTPException(404, "Scheme not found")
+    return draft(s, req.issue, req.details, req.lang)
 OFFICIAL_TOTAL = 5204   # myScheme search total, 28 Nov 2026 (ingest.scraper --list prints the current one)
 
 
@@ -181,7 +234,7 @@ def eligibility(req: EligibilityRequest):
                       "verification": s.get("verification"), "benefit_amount": s.get("benefit_amount"),
                       "documents_required": s.get("documents_required") or [],
                       "apply_mode": tags.get("applicationMode") or [], "state": s.get("state"),
-                      "category": s.get("category")})
+                      "category": s.get("category"), **closing(s)})
     nearest_matches(items, verdicts, by_id)
     return {"profile": profile, "counts": counts, "schemes": items,
             "follow_up": pick_followup(verdicts, req.lang), "money": money_total(verdicts, by_id)}
@@ -213,7 +266,7 @@ def money_total(verdicts, by_id) -> Dict[str, Any]:
         for v in verdicts:
             s = by_id[v.scheme_id]
             key = s["name"].lower()
-            if v.verdict == kind and s.get("benefit_amount") and key not in seen:
+            if v.verdict == kind and s.get("benefit_amount") and key not in seen and not closing(s).get("closed"):
                 seen.add(key)
                 amt += int(s["benefit_amount"])
                 n += 1
@@ -244,6 +297,7 @@ def scheme_detail(slug: str):
     s["exclusions_text"] = secs.get("exclusions")
     s["evidence"] = evidence(s.get("criteria") or {}, secs.get("eligibility", ""))
     s["apply_mode"] = (s.get("tags") or {}).get("applicationMode") or []
+    s.update(closing(s))
     s["data_credit"] = DATA_CREDIT
     return s
 

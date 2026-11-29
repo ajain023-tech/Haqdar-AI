@@ -157,6 +157,10 @@ and `GEMINI_API_KEY` secrets). Scheme status: **verified** = checked by hand aga
 | POST | `/admin/ingest` | trigger a load / re-crawl (`X-Admin-Token`); `GET` shows the last run |
 | POST | `/check` | fake-scheme checker: `{"text", "lang"}` -> `verdict` (official / similar / not_found), `matches[]`, `red_flags[]`, `advice` |
 | GET | `/coverage` | schemes per state: loaded, with checkable rules, verified, stale, with a benefit amount |
+| POST | `/household` | one family: `shared` facts (state, income, BPL, …) + `members[]` (age, gender, work, …) -> schemes per person + family total |
+| POST | `/eligibility/batch` | helper mode for CSC / NGO workers: up to 100 profiles (`ref` = row number, never a name) |
+| POST | `/grievance` | `{slug, issue: rejected / delayed / not_paid / other, details?, lang}` -> common reasons + a CPGRAMS-ready letter |
+| GET/POST | `/whatsapp/webhook` | WhatsApp Cloud API bot (text + voice notes); inert until the `WHATSAPP_*` variables are set |
 | GET | `/health` | liveness + DB check, used by the keep-warm ping |
 | GET | `/metrics` | LLM / embedding usage counters and estimated cost per 1,000 queries |
 
@@ -246,11 +250,29 @@ Fixes made from the first offline run ("fix the worst failures"):
    Rules now only exclude schemes that are definitely "no".
 5. **Schemes with no extracted criteria showed as "eligible".** They are now "maybe" until criteria exist.
 
+**Per-state check** ([eval/state_eval.py](eval/state_eval.py)): for every state, sample loaded schemes and search
+with myScheme's one-line description (the scheme's own name words removed), filtered to that state; a hit is the
+scheme in the top 5. A known-item regression check that search works across India, not a hand-labelled eval:
+`EMBED_PROVIDER=e5 python -m eval.state_eval --per-state 10`.
+
 Load test (Day 6): `locust -f loadtest/locustfile.py --host <api> --users 50 --spawn-rate 5 --run-time 5m --headless --csv loadtest/results`,
 then `python -m loadtest.report --api <api>` prints p50/p95/p99 per endpoint and cost per 1,000 queries from
 `/metrics`.
 
 ---
+
+## WhatsApp bot
+
+The same agent answers on WhatsApp (text and voice notes; replies carry the answer, sources, up to 3 scheme
+cards and the follow-up question). Phone numbers are never stored: each chat's session id is an HMAC of the
+number. Setup (Meta's free tier):
+
+1. Create an app at developers.facebook.com → add **WhatsApp** → note the test **Phone number ID** and a
+   **permanent access token** (System user in Business settings).
+2. Set on the API (Vercel): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_APP_SECRET` (App settings → Basic)
+   and `WHATSAPP_VERIFY_TOKEN` (any random string), then redeploy.
+3. In WhatsApp → Configuration, set the callback URL to `https://haqdar-api.vercel.app/whatsapp/webhook`, the
+   same verify token, and subscribe to **messages**.
 
 ## Deploy
 

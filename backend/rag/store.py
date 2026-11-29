@@ -26,7 +26,7 @@ _TOKEN = re.compile(r"[\wऀ-ॿ]+", re.UNICODE)
 SCHEME_FIELDS = ["slug", "name", "name_hi", "ministry", "state", "category", "benefits", "benefits_hi",
                  "documents_required", "criteria", "verification", "status", "source_url", "pdf_url",
                  "content_hash", "tags", "benefit_amount", "sections"]
-META_FIELDS = ("tags", "benefit_amount", "sections")   # can change without a content change
+META_FIELDS = ("tags", "benefit_amount", "sections", "state")   # can change without a content change
 
 
 def tokenize(text: str) -> List[str]:

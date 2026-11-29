@@ -25,7 +25,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col">
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-stone-200 bg-white/95 px-4 py-3 backdrop-blur">
+      <header className="no-print sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-stone-200 bg-white/95 px-4 py-3 backdrop-blur">
         <Link href="/" className="flex items-center gap-2">
           <img src="/icons/icon.svg" alt="" width={32} height={32} className="rounded-lg" />
           <span className="brand-text leading-tight">
@@ -62,9 +62,11 @@ export function Shell({ children }: { children: ReactNode }) {
       {!online && <div role="status" className="bg-amber-100 px-4 py-2 text-sm text-amber-900">{t.offline}</div>}
       {USE_MOCK && <div className="bg-sky-50 px-4 py-1.5 text-xs text-sky-800">{t.mock}</div>}
 
-      <nav className="flex gap-4 border-b border-stone-100 px-4 py-2 text-sm">
+      <nav className="no-print flex flex-wrap gap-x-4 gap-y-1 border-b border-stone-100 px-4 py-2 text-sm">
         <Link href="/check" className="text-emerald-800 underline-offset-2 hover:underline">{t.navCheck}</Link>
+        <Link href="/family" className="text-emerald-800 underline-offset-2 hover:underline">{t.navFamily}</Link>
         <Link href="/coverage" className="text-emerald-800 underline-offset-2 hover:underline">{t.navCoverage}</Link>
+        <Link href="/helper" className="text-emerald-800 underline-offset-2 hover:underline">{t.navHelper}</Link>
       </nav>
 
       <main className="flex-1 px-4 py-4">{children}</main>

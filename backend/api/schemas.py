@@ -68,6 +68,32 @@ class EligibilityRequest(BaseModel):
     limit: int = Field(50, ge=1, le=500)
 
 
+class HouseholdMember(Profile):
+    label: Optional[str] = Field(None, max_length=40)   # "Mother", "Son" — a role, never a name
+
+
+class HouseholdRequest(BaseModel):
+    shared: Profile = Profile()            # state, family income, BPL, rural/urban, category, minority, land
+    members: List[HouseholdMember] = Field(..., min_length=1, max_length=10)
+    lang: Literal["en", "hi", "hinglish"] = "en"
+
+
+class BatchProfile(Profile):
+    ref: Optional[str] = Field(None, max_length=40)     # the worker's row number / code, never a name
+
+
+class BatchRequest(BaseModel):
+    profiles: List[BatchProfile] = Field(..., min_length=1, max_length=100)
+    lang: Literal["en", "hi", "hinglish"] = "en"
+
+
+class GrievanceRequest(BaseModel):
+    slug: str = Field(..., min_length=1, max_length=200)
+    issue: Literal["rejected", "delayed", "not_paid", "other"] = "rejected"
+    details: Optional[str] = Field(None, max_length=1000)
+    lang: Literal["en", "hi"] = "en"
+
+
 class CheckRequest(BaseModel):
     text: str = Field(..., min_length=3, max_length=4000)
     lang: Literal["en", "hi"] = "en"
@@ -89,6 +115,8 @@ class EligibilityItem(BaseModel):
     state: Optional[str] = None
     category: Optional[str] = None
     nearest: Optional[Dict[str, Any]] = None
+    closes_on: Optional[str] = None
+    closed: Optional[bool] = None
 
 
 class EligibilityResponse(BaseModel):
