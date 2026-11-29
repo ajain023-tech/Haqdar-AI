@@ -158,6 +158,21 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
     return {"slug": slug, "status": status, "name": scheme["name"], "reverify": was_verified}
 
 
+def _process_with_retry(slug: str, store: Store, log: Callable[[str], None] = print, tries: int = 3) -> Dict[str, Any]:
+    """process_slug, retried on a dropped database connection; after `tries`, reported and skipped (the next
+    run picks the scheme up again) instead of aborting a multi-hour run."""
+    import time
+    for attempt in range(tries):
+        try:
+            return process_slug(slug, store)
+        except Exception as exc:  # noqa: BLE001 - psycopg OperationalError, embedding hiccups
+            if attempt == tries - 1:
+                log(f"  {slug}: failed after {tries} tries ({type(exc).__name__}: {str(exc)[:80]})")
+                return {"slug": slug, "status": "error"}
+            time.sleep(5 * (attempt + 1))
+    return {"slug": slug, "status": "error"}
+
+
 def mark_stale(store: Store, now: Optional[datetime] = None) -> List[str]:
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(days=STALE_AFTER_DAYS)
@@ -205,7 +220,7 @@ def run(slugs: Optional[List[str]] = None, store: Optional[Store] = None, fetch:
     if fetch:
         log(f"fetch: {scrape_fn(slugs, log=log)}")
 
-    results = [process_slug(s, store) for s in slugs]
+    results = [_process_with_retry(s, store, log) for s in slugs]
     by_status: Dict[str, List[str]] = {}
     for r in results:
         by_status.setdefault(r["status"], []).append(r["slug"])
@@ -223,7 +238,7 @@ def run(slugs: Optional[List[str]] = None, store: Optional[Store] = None, fetch:
         "new": added[:50], "updated": updated[:50], "inactive": sorted(gone)[:50], "stale": stale[:50],
         "reverify": [r["slug"] for r in results if r.get("reverify")],
         "unchanged": len(by_status.get("unchanged", [])),
-        "failed": {k: v[:20] for k, v in by_status.items() if k in ("parse_failed", "missing_raw", "fetch_failed")},
+        "failed": {k: v[:20] for k, v in by_status.items() if k in ("parse_failed", "missing_raw", "fetch_failed", "error")},
         "summary": f"{len(updated)} updated, {len(added)} new, {inactive} inactive",
     }
     if change_log:

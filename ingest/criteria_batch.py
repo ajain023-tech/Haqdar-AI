@@ -28,6 +28,18 @@ from ingest.parse import parse_raw  # noqa: E402
 CALLS_PER_MINUTE = int(os.environ.get("LLM_CALLS_PER_MINUTE", "12"))   # flash-lite free tier: 15/min
 
 
+def _retry(fn, *args, tries: int = 3, log=print):
+    """A free-tier database drops idle SSL connections now and then: retry a write instead of losing the run."""
+    for attempt in range(tries):
+        try:
+            return fn(*args)
+        except Exception as exc:  # noqa: BLE001 - psycopg OperationalError and friends
+            if attempt == tries - 1:
+                log(f"  write failed after {tries} tries ({type(exc).__name__}); skipping {args[0]}")
+                return None
+            time.sleep(5 * (attempt + 1))
+
+
 def todo(state: Optional[str] = None) -> List[Dict[str, Any]]:
     out = []
     for s in get_store().list_schemes(state=state if state and state != "any" else None):
@@ -75,9 +87,10 @@ def run(max_calls: int = 200, state: Optional[str] = None, size: int = 5, log=pr
             also = list(dict.fromkeys((old.get("_not_expressible") or []) + extra))
             if also:
                 merged["_not_expressible"] = also
-            store.set_criteria(it["slug"], merged)
+            if _retry(store.set_criteria, it["slug"], merged, log=log) is None:
+                continue
             if amount and not s.get("benefit_amount"):
-                store.set_benefit_amount(it["slug"], amount)
+                _retry(store.set_benefit_amount, it["slug"], amount, log=log)
             done += 1
         log(f"  call {calls}: {done} schemes updated")
         wait = 60.0 / CALLS_PER_MINUTE - (time.time() - t0)
