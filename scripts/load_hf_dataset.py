@@ -24,6 +24,7 @@ import httpx
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from backend.core.states import STATES, canonical_state  # noqa: E402,F401 - STATES re-exported
 from backend.rag.indexer import content_hash, index_scheme  # noqa: E402
 from backend.rag.store import get_store  # noqa: E402
 
@@ -57,13 +58,7 @@ CATEGORY_KEYWORDS = [
     ("disability", ["disab", "divyang", "differently abled"]),
 ]
 
-# Indian states / UTs as they appear on myScheme pages (used to tell state schemes from central ones).
-STATES = ["Andaman And Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",
-          "Chhattisgarh", "Dadra And Nagar Haveli And Daman And Diu", "Delhi", "Goa", "Gujarat", "Haryana",
-          "Himachal Pradesh", "Jammu And Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh", "Lakshadweep",
-          "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry",
-          "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand",
-          "West Bengal"]
+# Indian states / UTs (used to tell state schemes from central ones): one shared list, see backend/core/states.py.
 
 _MOJIBAKE = re.compile("[Â-ô][\u0080-¿ŒœŠšŸŽžƒˆ"
                        "˜–—‘-„†-•…‰‹›€™]+")
@@ -149,8 +144,8 @@ def parse_pdf_text(slug: str, raw: str) -> Optional[Dict[str, Any]]:
 
     state = "ALL"
     ministry = None
-    if owner in STATES:
-        state = owner
+    if canonical_state(owner):
+        state = canonical_state(owner)  # "Jammu and Kashmir" in a PDF -> "Jammu And Kashmir"
     elif owner:
         ministry = owner
 
@@ -288,7 +283,7 @@ def load(state: str = "any", limit: int = 0, slugs: Optional[List[str]] = None, 
             records = [rec for rec in pool.map(work, slugs) if rec]
         log(f"parsed {len(records)} schemes")
 
-    keep_state = None if state.lower() == "any" else state
+    keep_state = None if state.lower() == "any" else (canonical_state(state) or state)
     if keep_state:
         records = [r for r in records if r["scheme"]["state"] in ("ALL", keep_state)]
     # Central schemes first, then the chosen state, so a small limit still covers the big schemes.

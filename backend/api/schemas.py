@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from backend.core.states import normalise_state
+
 Mode = Literal["vector", "hybrid", "rerank"]
 
 
@@ -21,6 +23,12 @@ class Profile(BaseModel):
     bpl: Optional[bool] = None
 
     model_config = {"extra": "ignore"}
+
+    @field_validator("state")
+    @classmethod
+    def _canonical_state(cls, v: Optional[str]) -> Optional[str]:
+        # One spelling everywhere: the SQL pre-filter (state IN ('ALL', %s)) compares strings exactly.
+        return normalise_state(v)
 
 
 class ChatRequest(BaseModel):

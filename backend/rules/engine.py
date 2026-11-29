@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
+from backend.core.states import normalise_state
+
 ORDER = {"eligible": 0, "maybe": 1, "no": 2}
 
 # Occupations that satisfy a criterion for another (a fisherman or dairy farmer counts as a farmer
@@ -93,14 +95,16 @@ def evaluate_one(profile: Dict[str, Any], scheme: Dict[str, Any], lang: str = "e
     fails: List[str] = []
     ok: List[str] = []
 
-    states = c.get("states") or ["ALL"]
+    # Both sides through the same alias map, so "J&K" vs "Jammu And Kashmir" can't silently turn into "no".
+    states = [normalise_state(x) for x in (c.get("states") or ["ALL"])]
     if "ALL" not in states:
-        if not profile.get("state"):
+        p_state = normalise_state(profile.get("state"))
+        if not p_state:
             v.missing.append("state")
-        elif profile["state"] not in states:
+        elif p_state not in states:
             fails.append(t["state_only"].format(v=", ".join(states)))
         else:
-            ok.append(t["state_ok"].format(v=profile["state"]))
+            ok.append(t["state_ok"].format(v=p_state))
 
     for key in ("age", "annual_income", "land_acres"):
         rng = c.get(key)

@@ -23,6 +23,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from backend.core.states import normalise_state  # noqa: E402
 from backend.rag.indexer import content_hash, index_scheme  # noqa: E402
 from backend.rag.store import Store, get_store  # noqa: E402
 from ingest import scraper  # noqa: E402
@@ -56,7 +57,7 @@ def process_slug(slug: str, store: Store, langs: Iterable[str] = ("en",)) -> Dic
     if not rec:
         return {"slug": slug, "status": "parse_failed"}
     scheme = rec["scheme"]
-    if scheme["state"] not in ("ALL", STATE) and STATE.lower() != "any":
+    if STATE.lower() != "any" and scheme["state"] not in ("ALL", normalise_state(STATE)):
         return {"slug": slug, "status": "out_of_scope"}
 
     new_hash = content_hash(rec["sections"])

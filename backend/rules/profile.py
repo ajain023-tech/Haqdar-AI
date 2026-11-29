@@ -8,22 +8,12 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
+from backend.core.states import find_state, normalise_state
 from backend.providers.llm import LLM, get_fast_llm
 
 PROFILE_FIELDS = ["state", "age", "gender", "occupation", "annual_income", "land_acres",
                   "social_category", "disability", "bpl"]
 
-STATE_ALIASES = {
-    "uttar pradesh": "Uttar Pradesh", "up": "Uttar Pradesh", "u.p.": "Uttar Pradesh", "उत्तर प्रदेश": "Uttar Pradesh",
-    "यूपी": "Uttar Pradesh", "bihar": "Bihar", "बिहार": "Bihar", "rajasthan": "Rajasthan", "राजस्थान": "Rajasthan",
-    "madhya pradesh": "Madhya Pradesh", "mp": "Madhya Pradesh", "मध्य प्रदेश": "Madhya Pradesh",
-    "maharashtra": "Maharashtra", "महाराष्ट्र": "Maharashtra", "delhi": "Delhi", "दिल्ली": "Delhi",
-    "gujarat": "Gujarat", "गुजरात": "Gujarat", "punjab": "Punjab", "पंजाब": "Punjab", "haryana": "Haryana",
-    "हरियाणा": "Haryana", "west bengal": "West Bengal", "tamil nadu": "Tamil Nadu", "karnataka": "Karnataka",
-    "kerala": "Kerala", "odisha": "Odisha", "assam": "Assam", "jharkhand": "Jharkhand",
-    "uttarakhand": "Uttarakhand", "telangana": "Telangana", "andhra pradesh": "Andhra Pradesh",
-}
-SHORT_STATE_CODES = {"up", "u.p.", "mp"}
 OCCUPATIONS = {
     "farmer": ["farmer", "kisan", "kisaan", "kheti", "किसान", "खेती"],
     "student": ["student", "studying", "padhai", "college", "छात्र", "छात्रा", "पढ़ाई", "vidyarthi"],
@@ -46,15 +36,10 @@ def _rules_extract(text: str) -> Dict[str, Any]:
     low = t.lower()
     out: Dict[str, Any] = {}
 
-    for alias, state in sorted(STATE_ALIASES.items(), key=lambda kv: -len(kv[0])):
-        if alias in SHORT_STATE_CODES:
-            # "UP"/"MP" only as an uppercase standalone code, so "Stand-Up India" or "set up" don't match.
-            hit = re.search(rf"(?<![\w\-]){re.escape(alias.upper())}(?![\w\-])", t)
-        else:
-            hit = re.search(rf"(?<![\w\-]){re.escape(alias)}(?![\w\-])", low)
-        if hit:
-            out["state"] = state
-            break
+    # All 36 states / UTs; short codes (UP, MP, HP, TN, WB, AP) only in uppercase, as standalone words.
+    state = find_state(t)
+    if state:
+        out["state"] = state
 
     m = re.search(r"(\d{1,3})\s*(?:years?|yrs?|saal|sal|वर्ष|साल)", low) or \
         re.search(r"(?:age|umar|umr|उम्र|आयु)\D{0,6}(\d{1,3})", low)
@@ -173,6 +158,8 @@ def extract_profile(text: str, existing: Optional[Dict[str, Any]] = None, llm: O
             found.update({k: v for k, v in _llm_extract(llm, text).items() if v not in (None, "")})
         except Exception:  # noqa: BLE001 - regex result still stands
             pass
+    if found.get("state"):
+        found["state"] = normalise_state(found["state"])  # the LLM may say "Jammu & Kashmir" or "Orissa"
     merged = dict(existing or {})
     merged.update({k: v for k, v in found.items() if k in PROFILE_FIELDS})
     return merged
