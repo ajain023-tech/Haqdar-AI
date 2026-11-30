@@ -12,7 +12,9 @@ only explains the result and must cite a retrieved chunk for every claim, so it 
 > **Data: myScheme.gov.in, Govt. of India.**
 
 **Coverage:** every scheme on myScheme.gov.in, central + all 28 states and 8 union territories (5,204 listed,
-28 Nov 2026), with eligibility rules from myScheme's own published filters. Live counts per state:
+28 Nov 2026), with eligibility rules from myScheme's own published filters. Loaded on 30 Nov 2026: 5,219 schemes
+(including entries that have since left the listing) across all 36 states/UTs, 5,141 with checkable rules, 3,069 with
+a benefit amount. Live counts per state:
 [`/coverage`](https://haqdar-api.vercel.app/coverage). Everything runs on free tiers.
 
 **Live:** app **https://haqdar-ai-two.vercel.app** · API **https://haqdar-api.vercel.app/health**
@@ -256,6 +258,9 @@ Fixes made from the first offline run ("fix the worst failures"):
 with myScheme's one-line description (the scheme's own name words removed), filtered to that state; a hit is the
 scheme in the top 5. A known-item regression check that search works across India, not a hand-labelled eval:
 `EMBED_PROVIDER=e5 python -m eval.state_eval --per-state 10`.
+Result on 30 Nov 2026 (full load, 10 per state): **75.6% recall@5 over 369 schemes in 37 groups**. Range: 100% in
+Arunachal Pradesh, Karnataka and Sikkim; 40–50% in Mizoram, Bihar, Rajasthan, Jammu And Kashmir and central schemes,
+where many schemes share near-identical one-line descriptions (e.g. several scholarships of one department).
 
 Load test (Day 6): `locust -f loadtest/locustfile.py --host <api> --users 50 --spawn-rate 5 --run-time 5m --headless --csv loadtest/results`,
 then `python -m loadtest.report --api <api>` prints p50/p95/p99 per endpoint and cost per 1,000 queries from
