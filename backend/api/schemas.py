@@ -249,6 +249,13 @@ class RejectionRequest(BaseModel):
     lang: Literal["en", "hi", "hinglish"] = "en"
 
 
+class ApplicationRequest(BaseModel):
+    slug: str = Field(..., min_length=1, max_length=200)
+    profile: Profile = Profile()
+    have_documents: List[DocId] = Field(default_factory=list, max_length=60)
+    lang: Literal["en", "hi", "hinglish"] = "en"
+
+
 class RtiRequest(BaseModel):
     slug: str = Field(..., min_length=1, max_length=200)
     application_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")

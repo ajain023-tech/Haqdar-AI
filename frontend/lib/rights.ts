@@ -2,7 +2,7 @@
 // portal windows. Photos are sent only on tap and read in memory by the API; nothing here is stored on a server.
 import { ApiError, API_URL, multipart, USE_MOCK } from "./api";
 import { downloadPost } from "./journey";
-import type { CheckResult, Lang } from "./types";
+import type { Check, CheckResult, Lang, Profile } from "./types";
 
 const apiLang = (l: Lang | string) => (l === "hi" ? "hi" : "en");
 
@@ -143,4 +143,29 @@ export function portalWindows(state: string | null, lang: Lang, slugs?: string[]
   if (state) q.set("state", state);
   if (slugs?.length) q.set("slugs", slugs.join(","));
   return getJson(`/portal-windows?${q}`);
+}
+
+// ------------------------------------------------------------------ practice application or referral
+export interface ApplicationDraft {
+  slug: string;
+  name: string;
+  route: "ready" | "gaps" | "refer" | "refused";
+  submitted: false;
+  warning: string;
+  draft: { title: string; fields: { label: string; value: string }[]; text: string } | null;
+  failed_rules: Check[];
+  missing_info: { field: string; label: string; question: string }[];
+  person_must_check: Check[];
+  documents: { doc_id: string; label: string; have: boolean; where_to_get: { office: string; text: string; source_url: string } | null }[];
+  documents_ready: boolean;
+  spoken: string;
+  source_url: string | null;
+  referral: { to: string; reason: string; conditions: string[] };
+}
+const appBody = (slug: string, profile: Profile, have: string[], lang: string) => ({ slug, profile, have_documents: have, lang });
+export function applicationDraft(slug: string, profile: Profile, have: string[], lang: Lang): Promise<ApplicationDraft> {
+  return postJson("/application/draft", appBody(slug, profile, have, apiLang(lang)));
+}
+export function applicationPdf(slug: string, profile: Profile, have: string[]): Promise<void> {
+  return downloadPost("/application/draft/pdf", appBody(slug, profile, have, "en"), "practice-application.pdf");
 }

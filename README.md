@@ -41,6 +41,8 @@ Haqdar goes past discovery: it plans, finds the missing document, avoids clashes
 | **Sahayak mode** (F24) | low-literacy, voice-first: one spoken question per screen, picture buttons, reads the top 3 schemes and the first plan step | 🙋 toggle, `/sahayak` |
 | **Offline eligibility** (F25) | criteria bundle + TypeScript port of the rule engine (100% parity on 7,020 checks), cached by the service worker | [frontend/lib/engine.ts](frontend/lib/engine.ts), `npm run test:engine` |
 | **Unclaimed benefits dashboard** (F26) | per village / SHG from saved batches: screened, eligible-not-applied, ₹ unclaimed, top schemes and documents; groups of 10+ only; PDF village report | `/helper/dashboard`, [backend/features/dashboard.py](backend/features/dashboard.py) |
+| **Practice application or referral** (F28) | "Prepare my form": the facts this scheme needs, what is still missing, document checklist and where to take it; refuses when a rule fails, refers when a person must check; never submitted, identity stays in [brackets] | scheme page, [backend/features/application.py](backend/features/application.py) |
+| **Read-back check** (F29) | Sahayak mode repeats what it heard and lets the person fix it before any rule runs | `/sahayak` |
 | **Demo stories** (F27) | five fictional personas walk result → plan → future → documents → scam → rejection | landing page "Try a story", [frontend/data/demo_personas.json](frontend/data/demo_personas.json) |
 
 Screenshots ([docs/screenshots/](docs/screenshots/), to be added): `landing.png`, `result-clash.png`,
@@ -222,6 +224,7 @@ and `GEMINI_API_KEY` secrets). Scheme status: **verified** = checked by hand aga
 | POST | `/forecast` | `{profile, members?, years, event?, lang}` → schemes that open / close per year and per member, life-event diff (F18) |
 | POST | `/rejection/decode` | `{text, slug?, lang}` → reason, fix steps, documents, `can_reapply` (only from the scheme text); `/rejection/decode/image` multipart photo, read in memory (F19) |
 | POST | `/rti` | `{slug, application_date?, lang}` → RTI application (Section 6(1)) with [bracketed] personal fields and fee note; `/rti/pdf` (F20) |
+| POST | `/application/draft` | `{slug, profile, have_documents, lang}` → `route` (ready / gaps / refer / refused), practice draft, missing questions, documents, referral, `spoken`; `/application/draft/pdf` (F28) |
 | GET | `/escalation?slug=&applied_on=&rti_filed_on=` | ladder steps with `available_from` dates and legal basis (F20); the first and second appeal count from the RTI filing date (Section 19(1)), so without `rti_filed_on` they say "30 days after you file your RTI" |
 | POST | `/check/image` | multipart screenshot (read in memory) → same as `/check`; `/check` now also returns `level` (green / yellow / red), `urls[]`, `flags[]`, `share_text` (F21) |
 | GET | `/portal-windows?state=&slugs=` | windows: open / opens_soon / upcoming / closed / not_announced, from official notices (F22) |
