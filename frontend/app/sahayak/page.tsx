@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
 import { VoiceInput } from "@/components/VoiceInput";
 import { eligibility, speak as serverSpeak } from "@/lib/api";
-import { inr } from "@/lib/i18n";
+import { FIELD_LABELS, inr } from "@/lib/i18n";
 import { loadHave, makePlan, planBody, type PlanStep } from "@/lib/journey";
 import { extractWithServer, matchAnswer, QUESTIONS } from "@/lib/sahayak";
 import { encodeProfile, saveProfile } from "@/lib/share";
@@ -16,11 +16,11 @@ const L = {
   en: { start: "▶ Start", intro: "Hello! I will ask a few simple questions. Tap a picture or speak your answer.", again: "🔊 Hear again",
         back: "← Back", skip: "Skip", notHeard: "Sorry, I didn't catch that. Please tap a picture.", checking: "Finding schemes for you…",
         top: "You may get these:", first: "Your first step:", none: "I couldn't find a sure match yet. A helper at the CSC can check more details.",
-        full: "See full list", plan: "My plan", restart: "Start again", per_year: "a year", of: "of" },
+        full: "See full list", plan: "My plan", restart: "Start again", confirm: "Did I hear you right?", yes: "Yes, correct", fix: "Tap anything wrong to change it", slip: "Prepare my form", per_year: "a year", of: "of" },
   hi: { start: "▶ शुरू करें", intro: "नमस्ते! मैं कुछ आसान सवाल पूछूँगा। तस्वीर दबाइए या बोलकर जवाब दीजिए।", again: "🔊 फिर से सुनें",
         back: "← पीछे", skip: "छोड़ें", notHeard: "माफ़ कीजिए, समझ नहीं आया। कृपया तस्वीर दबाइए।", checking: "आपके लिए योजनाएँ ढूँढ रहे हैं…",
         top: "आपको ये मिल सकती हैं:", first: "आपका पहला कदम:", none: "अभी पक्की योजना नहीं मिली। CSC पर सहायक और जानकारी देखकर मदद कर सकते हैं।",
-        full: "पूरी सूची देखें", plan: "मेरा प्लान", restart: "फिर से शुरू करें", per_year: "सालाना", of: "में से" },
+        full: "पूरी सूची देखें", plan: "मेरा प्लान", restart: "फिर से शुरू करें", confirm: "क्या मैंने सही सुना?", yes: "हाँ, सही है", fix: "जो ग़लत हो उसे दबाकर बदलें", slip: "मेरा फ़ॉर्म तैयार करें", per_year: "सालाना", of: "में से" },
 };
 
 export default function SahayakPage() {
@@ -33,6 +33,8 @@ export default function SahayakPage() {
   const [top, setTop] = useState<EligibilityItem[] | null>(null);
   const [first, setFirst] = useState<PlanStep | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   const visible = useMemo(() => QUESTIONS.filter((q) => !q.when || q.when(profile)), [profile]);
@@ -64,9 +66,27 @@ export default function SahayakPage() {
   }, []);
   const sahayakRef = useRef(sahayak);
   sahayakRef.current = sahayak;
-  useEffect(() => { if (started && q && !top) say(lang === "hi" ? q.hi : q.en); }, [started, i, q, top, lang, say]);
+  useEffect(() => { if (started && q && !top && !confirming) say(lang === "hi" ? q.hi : q.en); }, [started, i, q, top, confirming, lang, say]);
+
+  /** What was understood, one row per question, in the words the person saw or said. */
+  function heardRows(p: Profile) {
+    return QUESTIONS.filter((x) => !x.when || x.when(p)).map((x) => {
+      const key = (x.field === "age_bucket" ? "age" : x.field) as keyof Profile;
+      const v = p[key];
+      const opt = x.number ? undefined : x.options.find((o) => o.value && o.value[key] === v);
+      const text = v === undefined ? "–" : opt ? (lang === "hi" ? opt.hi : opt.en) : key === "annual_income" ? inr(Number(v), lang) : String(v);
+      return { field: x.field, label: FIELD_LABELS[key]?.[lang === "hi" ? "hi" : "en"] ?? key, text, known: v !== undefined };
+    });
+  }
+
+  // Read-back: speech recognition can hear "saath" as "saat". Nothing is decided until the person confirms.
+  function confirm(p: Profile) {
+    setConfirming(true);
+    say(`${l.confirm} ${heardRows(p).filter((r) => r.known).map((r) => `${r.label}: ${r.text}`).join(". ")}`);
+  }
 
   async function finish(p: Profile) {
+    setConfirming(false);
     setBusy(true);
     saveProfile(p);
     try {
@@ -94,7 +114,7 @@ export default function SahayakPage() {
     setProfile(next);
     const nextVisible = QUESTIONS.filter((x) => !x.when || x.when(next));
     const pos = nextVisible.findIndex((x) => x.field === q.field);
-    if (pos + 1 >= nextVisible.length) finish(next);
+    if (fixing || pos + 1 >= nextVisible.length) { setFixing(false); setI(pos); confirm(next); }
     else setI(pos + 1);
   }
 
@@ -106,7 +126,7 @@ export default function SahayakPage() {
     answer(patch);
   }
 
-  function restart() { setProfile({}); setI(0); setTop(null); setFirst(null); setMsg(null); }
+  function restart() { setProfile({}); setI(0); setTop(null); setFirst(null); setMsg(null); setConfirming(false); setFixing(false); }
 
   if (!started) {
     return (
@@ -128,6 +148,9 @@ export default function SahayakPage() {
             ✅ {s.name}{s.benefit_amount ? <span className="block text-base font-normal text-emerald-800">{inr(s.benefit_amount, lang)} {l.per_year}</span> : null}
           </Link>
         ))}
+        {top[0] && (
+          <Link href={`/scheme/${encodeURIComponent(top[0].slug)}#form`} className="btn-primary block py-4 text-center text-xl">📝 {l.slip}</Link>
+        )}
         {first && <div className="card border-emerald-400 bg-emerald-50 text-lg"><p className="font-semibold">{l.first}</p><p>{first.title}</p></div>}
         <div className="grid grid-cols-1 gap-3">
           <button type="button" className="btn-secondary py-4 text-xl" onClick={() => finish(profile)} disabled={busy}>{l.again}</button>
@@ -135,6 +158,27 @@ export default function SahayakPage() {
           <Link href={`/result?p=${p}&l=${lang === "hi" ? "hi" : "en"}`} className="btn-secondary py-4 text-center text-xl">{l.full}</Link>
           <button type="button" className="btn-chip" onClick={restart}>{l.restart}</button>
         </div>
+      </div>
+    );
+  }
+
+  if (confirming) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-3xl font-bold">{l.confirm}</h1>
+        <p className="text-lg text-stone-600">{l.fix}</p>
+        <ul className="space-y-2">
+          {heardRows(profile).map((r) => (
+            <li key={r.field}>
+              <button type="button" className="card flex w-full items-center justify-between text-left text-xl"
+                onClick={() => { setFixing(true); setConfirming(false); setI(visible.findIndex((x) => x.field === r.field)); }}>
+                <span className="text-stone-600">{r.label}</span><span className="font-semibold">{r.text} ✏️</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="btn-primary w-full py-5 text-2xl" onClick={() => finish(profile)}>✅ {l.yes}</button>
+        <button type="button" className="btn-secondary w-full py-3 text-lg" onClick={() => confirm(profile)}>{l.again}</button>
       </div>
     );
   }

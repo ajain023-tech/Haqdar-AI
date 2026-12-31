@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
+import { ApplicationSlip } from "@/components/ApplicationSlip";
 import { CalendarButton, DocCheck, NearestOffice } from "@/components/SchemeActions";
 import { formatDate, VerificationBadge } from "@/components/SchemeCard";
 import { StuckFlow } from "@/components/StuckFlow";
@@ -122,6 +123,8 @@ export function SchemeView() {
           ))}
         </ul>
       </section>
+
+      {!USE_MOCK && <ApplicationSlip slug={s.slug} />}
 
       <NearestOffice defaultState={s.state} />
 

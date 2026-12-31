@@ -41,7 +41,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 
 from backend.agent.flow import Agent, AgentConfig
-from backend.api.schemas import (AlertSubscribe, BatchRequest, CheckRequest, ChatRequest, DocCheckResponse,
+from backend.api.schemas import (AlertSubscribe, ApplicationRequest, BatchRequest, CheckRequest, ChatRequest, DocCheckResponse,
                                  DocumentsUnlockRequest, EligibilityRequest, EligibilityResponse, FeedbackRequest,
                                  DashboardRequest, ForecastRequest, GrievanceRequest, HouseholdRequest, IngestRequest, PlanRequest,
                                  RejectionRequest, ReviewDecision, RtiRequest, SavedBatchRequest, ScamCheckRequest,
@@ -454,6 +454,23 @@ def _scheme_or_404(slug: str) -> Dict[str, Any]:
     if not s:
         raise HTTPException(404, "Scheme not found")
     return s
+
+
+@app.post("/application/draft")
+def application_draft(req: ApplicationRequest) -> Dict[str, Any]:
+    """Practice application, or a referral when a person must check. Nothing is submitted; identity stays [brackets]."""
+    from backend.features.application import prepare
+    return prepare(_scheme_or_404(req.slug), req.profile.model_dump(exclude_none=True), req.have_documents, req.lang)
+
+
+@app.post("/application/draft/pdf")
+def application_draft_pdf(req: ApplicationRequest):
+    from backend.features.application import application_pdf, prepare
+    res = prepare(_scheme_or_404(req.slug), req.profile.model_dump(exclude_none=True), req.have_documents, "en")
+    if not res["draft"]:
+        raise HTTPException(409, res["spoken"])
+    return Response(application_pdf(res), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="practice-application.pdf"'})
 
 
 @app.post("/rti")
