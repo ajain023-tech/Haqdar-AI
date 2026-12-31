@@ -1,0 +1,5 @@
+# Frontend deploy (Vercel root directory: frontend). Without this file Vercel falls back to the
+# repo-root .vercelignore, which leaves out `frontend` itself.
+node_modules
+.next
+tests
