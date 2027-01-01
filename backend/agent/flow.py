@@ -21,6 +21,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional
 
+from backend.agent.quick import HELPLINE, quick_reply
 from backend.agent.router import FIND_CUES, NAME_GENERIC, Route, SchemeIndex, named_phrase, route
 from backend.core.cache import Cache, cache_key, get_cache
 from backend.core.config import Settings, get_settings
@@ -113,6 +114,13 @@ class Agent:
         # DETECT_LANG + EXTRACT_PROFILE
         lang = lang if lang in LANGS else (
             prev_lang if reply_to_followup and prev_lang else detect_lang(message))
+
+        # QUICK: greetings, thanks and distress need no search and no LLM (and distress is never cached)
+        quick = quick_reply(message, lang)
+        if quick:
+            yield from self._quick(quick, session_id, lang, prev_profile, history, message, asked, pending, trace,
+                                   t_start)
+            return
         with trace.span("extract_profile", input={"lang": lang}) as sp:
             # Only spend an LLM call on the profile when the user is describing themselves.
             describes_self = bool(pending) or bool(FIND_CUES.search(message))
@@ -379,6 +387,28 @@ class Agent:
                 **closing(s),
             })
         return cards
+
+    def _quick(self, quick: Dict[str, Any], session_id: str, lang: str, prof: Dict[str, Any],
+               history: List[Dict[str, Any]], message: str, asked: List[str], pending: Optional[str], trace: Any,
+               t_start: float) -> Iterator[Dict[str, Any]]:
+        yield {"type": "meta", "session_id": session_id, "lang": lang, "intent": quick["intent"], "profile": prof,
+               "trace_id": trace.id}
+        yield {"type": "token", "text": quick["text"]}
+        ans = answer_mod.Answer(quick["text"], lang, [], refused=False)
+        payload = {
+            "session_id": session_id, "lang": lang, "intent": quick["intent"], "profile": prof,
+            "answer": {**ans.to_dict(), "source": "quick"}, "schemes": [], "follow_up": None, "self_check": None,
+            "retrieval": {"mode": "none", "top_score": 0.0, "reranker": None, "hits": []},
+            "timings_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1)}, "cached": False,
+            "trace_id": trace.id,
+        }
+        if quick["intent"] == "distress":
+            payload["helpline"] = HELPLINE
+        # keep an open follow-up question open ("hi" in the middle of a conversation doesn't lose it)
+        self._save(session_id, prof, history, message,
+                   dict(payload, follow_up={"field": pending} if pending else None), asked, lang)
+        yield {"type": "final", **payload}
+        trace.end({"quick": quick["intent"]})
 
     def _save(self, session_id: str, prof: Dict[str, Any], history: List[Dict[str, Any]], message: str,
               payload: Dict[str, Any], asked: List[str], lang: str = "en") -> None:

@@ -105,9 +105,11 @@ export interface FollowUp {
 export interface ChatFinal {
   session_id: string;
   lang: Lang;
-  intent: "find_schemes" | "scheme_question";
+  intent: "find_schemes" | "scheme_question" | "small_talk" | "distress";
   profile: Profile;
   answer: Answer;
+  // distress: Tele-MANAS (Govt of India mental health helpline) + the 112 emergency number
+  helpline?: { name: string; numbers: string[]; emergency: string; source_url: string };
   schemes: SchemeCard[];
   follow_up: FollowUp | null;
   cached: boolean;
