@@ -25,7 +25,10 @@ export default function WindowsPage() {
 
   useEffect(() => { setState(loadProfile()?.state ?? ""); }, []);
   useEffect(() => {
-    portalWindows(state || null, lang).then((r) => setRows(r.windows)).catch((e) => setErr(errorText(e, lang)));
+    let live = true;               // drop a reply in the previous language
+    portalWindows(state || null, lang).then((r) => { if (live) setRows(r.windows); })
+      .catch((e) => { if (live) setErr(errorText(e, lang)); });
+    return () => { live = false; };
   }, [state, lang]);
 
   return (

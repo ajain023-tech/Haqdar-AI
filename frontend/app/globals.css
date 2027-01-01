@@ -8,6 +8,10 @@ html {
 html.text-large {
   font-size: 21px;
 }
+/* Long unbroken strings (CSV headers, URLs, scheme codes) wrap instead of pushing the page sideways on a 360px phone. */
+body {
+  overflow-wrap: anywhere;
+}
 
 @layer components {
   .btn-primary {

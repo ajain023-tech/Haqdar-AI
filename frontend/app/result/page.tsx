@@ -24,6 +24,8 @@ function Result() {
   const { lang, setLang, t } = usePrefs();
   const [data, setData] = useState<EligibilityResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [showEligible, setShowEligible] = useState(false);   // top 3 + one question first; full lists on request
+  const [showMaybe, setShowMaybe] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
   const [tab, setTab] = useState<"schemes" | "documents">(params.get("tab") === "documents" ? "documents" : "schemes");
   useEffect(() => { if (params.get("tab") === "documents") setTab("documents"); }, [params]);
@@ -36,12 +38,17 @@ function Result() {
 
   useEffect(() => {
     if (!profile) return;
+    let live = true;                 // a reply for an older language / profile must not overwrite a newer one
+    setData(null);
+    setError(null);
     eligibility(profile, lang).then((d) => {
+      if (!live) return;
       setData(d);
       if (d.money) import("@/lib/tracker").then((m) => m.rememberEligibleTotal(d.money?.eligible_total ?? 0));
       if (!d.offline) import("@/lib/offline").then((m) => m.primeOffline(profile.state))   // ready for next time offline
         .then(() => import("@/lib/offline")).then((m) => setOfflineReady(!!m.offlineMeta())).catch(() => undefined);
-    }).catch((e) => setError(e ?? "error"));
+    }).catch((e) => { if (live) setError(e ?? "error"); });
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.get("p"), lang]);
 
@@ -92,6 +99,8 @@ function Result() {
       {data && tab === "documents" && <DocumentsTab profile={profile} />}
       {data && tab === "schemes" && <DocumentReadiness schemes={data.schemes} />}
       {data && tab === "schemes" && ORDER.filter((v) => v !== "no").map((v) => {
+        const open = v === "eligible" ? showEligible : showMaybe;
+        const toggle = v === "eligible" ? () => setShowEligible(!showEligible) : () => setShowMaybe(!showMaybe);
         // the same scheme can be listed under several slugs: show each name once
         const seen = new Set<string>();
         const items = data.schemes.filter((s) => {
@@ -101,8 +110,16 @@ function Result() {
           return true;
         });
         if (!items.length) return null;
+        const label = v === "eligible"
+          ? (lang === "hi" ? `सभी ${items.length} पात्र योजनाएँ देखें` : `See all ${items.length} eligible schemes`)
+          : (lang === "hi" ? `${items.length} योजनाएँ जिनके लिए और जानकारी चाहिए` : `${items.length} schemes that need more details`);
         return (
           <section key={v} className="space-y-2">
+            <button type="button" data-testid={`${v}-toggle`} aria-expanded={open} onClick={toggle}
+              className="btn-secondary w-full justify-between text-left">
+              <span>{open ? "▾" : "▸"} {label}</span>
+            </button>
+            {open && <div data-testid={`${v}-list`} className="space-y-2">
             <h2 className="font-semibold">{t[v]} ({items.length})</h2>
             {items.slice(0, 20).map((s) => (
               <div key={s.slug} className="card hover:border-emerald-400">
@@ -123,6 +140,7 @@ function Result() {
                 </div>
               </div>
             ))}
+            </div>}
           </section>
         );
       })}

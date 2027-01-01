@@ -26,15 +26,15 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col">
-      <header className="no-print sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-stone-200 bg-white/95 px-4 py-3 backdrop-blur">
+      <header className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-4 sm:py-3">
         <Link href="/" className="flex items-center gap-2">
           <img src="/icons/icon.svg" alt="" width={32} height={32} className="rounded-lg" />
           <span className="brand-text leading-tight">
             <span className="block whitespace-nowrap text-lg font-bold text-emerald-800">Haqdar AI</span>
-            <span className="tagline block whitespace-nowrap text-xs text-stone-500">{t.tagline}</span>
+            <span className="tagline hidden whitespace-nowrap text-xs text-stone-500 sm:block">{t.tagline}</span>
           </span>
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
             onClick={() => setSahayak(!sahayak)}
@@ -57,7 +57,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <span aria-hidden>🗣</span>
             <span className="sr-only">{lang === "hi" ? "जवाब की भाषा" : "Answer language"}</span>
             <select value={answerLang} onChange={(e) => setAnswerLang(e.target.value as typeof answerLang)}
-              className="rounded-full border border-stone-300 bg-white px-2 py-1.5 text-sm"
+              className="max-w-[6.5rem] rounded-full border border-stone-300 bg-white px-2 py-1.5 text-sm"
               aria-label={lang === "hi" ? "जवाब की भाषा" : "Answer language"}>
               {(["auto", ...ANSWER_LANGS] as const).map((l) => (
                 <option key={l} value={l}>{l === "auto" ? (lang === "hi" ? "अपने-आप" : "Auto") : ANSWER_LANG_NAMES[l]}</option>
@@ -71,7 +71,8 @@ export function Shell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => setLang(l)}
                 aria-pressed={lang === l}
-                className={`px-3 py-1.5 text-sm font-medium ${lang === l ? "bg-emerald-700 text-white" : "bg-white text-stone-700"}`}
+                lang={l}
+                className={`px-2.5 py-1.5 text-sm font-medium ${lang === l ? "bg-emerald-700 text-white" : "bg-white text-stone-700"}`}
               >
                 {l === "hi" ? "हिंदी" : "English"}
               </button>
@@ -83,15 +84,22 @@ export function Shell({ children }: { children: ReactNode }) {
       {!online && <div role="status" className="bg-amber-100 px-4 py-2 text-sm text-amber-900">{t.offline}</div>}
       {USE_MOCK && <div className="bg-sky-50 px-4 py-1.5 text-xs text-sky-800">{t.mock}</div>}
 
-      <nav className="no-print flex flex-wrap gap-x-4 gap-y-1 border-b border-stone-100 px-4 py-2 text-sm">
+      <nav data-testid="main-nav" className="no-print flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-stone-100 px-4 py-2 text-sm">
         <Link href="/browse" className="text-emerald-800 underline-offset-2 hover:underline">{t.navBrowse}</Link>
         <Link href="/check" className="text-emerald-800 underline-offset-2 hover:underline">{t.navCheck}</Link>
         <Link href="/applications" className="text-emerald-800 underline-offset-2 hover:underline">{lang === "hi" ? "मेरे आवेदन" : "My applications"}</Link>
         <Link href="/rejected" className="text-emerald-800 underline-offset-2 hover:underline">{lang === "hi" ? "अस्वीकृत?" : "Rejected?"}</Link>
         <Link href="/windows" className="text-emerald-800 underline-offset-2 hover:underline">{lang === "hi" ? "पोर्टल तारीख़ें" : "Portal dates"}</Link>
-        <Link href="/family" className="text-emerald-800 underline-offset-2 hover:underline">{t.navFamily}</Link>
-        <Link href="/coverage" className="text-emerald-800 underline-offset-2 hover:underline">{t.navCoverage}</Link>
-        <Link href="/helper" className="text-emerald-800 underline-offset-2 hover:underline">{t.navHelper}</Link>
+        <details className="relative" data-testid="nav-more-wrap">
+          <summary data-testid="nav-more" className="cursor-pointer list-none text-emerald-800 underline-offset-2 hover:underline">
+            {lang === "hi" ? "और ▾" : "More ▾"}
+          </summary>
+          <div data-testid="nav-menu" className="absolute right-0 z-20 mt-1 flex w-48 flex-col rounded-xl border border-stone-200 bg-white p-2 shadow-lg">
+            <Link href="/family" className="rounded-lg px-2 py-2 text-emerald-800 hover:bg-emerald-50">{t.navFamily}</Link>
+            <Link href="/helper" className="rounded-lg px-2 py-2 text-emerald-800 hover:bg-emerald-50">{t.navHelper}</Link>
+            <Link href="/coverage" className="rounded-lg px-2 py-2 text-emerald-800 hover:bg-emerald-50">{t.navCoverage}</Link>
+          </div>
+        </details>
       </nav>
 
       <StoryBar />

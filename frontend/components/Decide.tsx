@@ -45,14 +45,14 @@ export function TopPicks({ top }: { top?: TopPick[] }) {
   const s = tx(lang);
   if (!top || !top.length) return null;
   return (
-    <section className="card space-y-3 border-2 border-emerald-500">
+    <section data-testid="top-picks" className="card space-y-3 border-2 border-emerald-500">
       <div>
         <h2 className="text-lg font-bold text-emerald-900">⭐ {s.top}</h2>
         <p className="text-xs text-stone-500">{s.topHelp}</p>
       </div>
       <ol className="space-y-2">
-        {top.map((p, i) => (
-          <li key={p.slug} className="rounded-xl bg-emerald-50 p-3">
+        {top.slice(0, 3).map((p, i) => (
+          <li key={p.slug} data-testid="pick" className="rounded-xl bg-emerald-50 p-3">
             <Link href={`/scheme/${encodeURIComponent(p.slug)}`} className="font-semibold text-emerald-900 underline">
               {i + 1}. {p.name}
             </Link>
@@ -93,7 +93,7 @@ export function NextQuestion({ fu, onAnswer }: { fu: FollowUp | null | undefined
   if (!fu) return null;
   const head = fu.settles ? s.next.replace("{n}", String(fu.settles)) : s.nextSome.replace("{n}", String(fu.affects ?? ""));
   return (
-    <section className="card space-y-2 border-2 border-amber-400 bg-amber-50">
+    <section data-testid="next-question" className="card space-y-2 border-2 border-amber-400 bg-amber-50">
       <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">💡 {head}</p>
       <p className="text-lg font-semibold">{fu.question}</p>
       {fu.options ? (

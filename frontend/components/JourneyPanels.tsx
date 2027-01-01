@@ -46,7 +46,11 @@ export function ConflictsPanel({ profile }: { profile: Profile }) {
   const { lang } = usePrefs();
   const l = L[lang];
   const [res, setRes] = useState<StackResult | null>(null);
-  useEffect(() => { stacking(profile, lang).then(setRes).catch(() => setRes(null)); }, [profile, lang]);
+  useEffect(() => {
+    let live = true;               // drop a reply in the previous language
+    stacking(profile, lang).then((r) => { if (live) setRes(r); }).catch(() => { if (live) setRes(null); });
+    return () => { live = false; };
+  }, [profile, lang]);
   if (!res || !res.conflicts.length) return null;
   return (
     <section className="card space-y-2 border-amber-300 bg-amber-50">
@@ -69,9 +73,17 @@ export function DocumentsTab({ profile }: { profile: Profile }) {
   const [res, setRes] = useState<UnlockResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => { setHave(loadHave()); documentTypes(lang).then(setTypes).catch((e) => setErr(errorText(e, lang))); }, [lang]);
   useEffect(() => {
-    documentsUnlock(profile, have, lang).then((r) => { setRes(r); setErr(null); }).catch((e) => setErr(errorText(e, lang)));
+    let live = true;               // drop a reply in the previous language
+    setHave(loadHave());
+    documentTypes(lang).then((r) => { if (live) setTypes(r); }).catch((e) => { if (live) setErr(errorText(e, lang)); });
+    return () => { live = false; };
+  }, [lang]);
+  useEffect(() => {
+    let live = true;               // drop a reply for an older language / document list
+    documentsUnlock(profile, have, lang).then((r) => { if (live) { setRes(r); setErr(null); } })
+      .catch((e) => { if (live) setErr(errorText(e, lang)); });
+    return () => { live = false; };
   }, [profile, have, lang]);
 
   function toggle(id: string) {

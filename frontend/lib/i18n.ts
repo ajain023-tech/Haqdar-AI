@@ -10,7 +10,7 @@ export const STRINGS = {
     transcribing: "Turning your voice into text…", editTranscript: "Check the text, fix anything wrong, then send.",
     listen: "Listen", thinking: "Looking through official sources…",
     examples: ["I am a 45 year old farmer in UP with 2 acres", "Ujjwala yojana ke liye kaun se documents chahiye?",
-      "विधवा पेंशन योजना में कितनी पेंशन मिलती है?"],
+      "Vidhwa pension yojana mein kitni pension milti hai?"],
     eligible: "Likely eligible", maybe: "Maybe — need more info", no: "Not eligible",
     verified: "Verified", auto: "Auto-extracted", stale: "Needs re-check",
     verifiedHelp: "Rules checked by hand against the official guideline",

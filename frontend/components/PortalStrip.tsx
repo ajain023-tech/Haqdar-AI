@@ -11,8 +11,11 @@ export function PortalStrip() {
   const [rows, setRows] = useState<PortalWindow[]>([]);
   useEffect(() => {
     const state = loadProfile()?.state ?? null;
-    portalWindows(state, lang).then((r) => setRows(r.windows.filter((w) => w.status === "open" || w.status === "opens_soon").slice(0, 3)))
-      .catch(() => setRows([]));
+    let live = true;               // drop a reply in the previous language
+    portalWindows(state, lang)
+      .then((r) => { if (live) setRows(r.windows.filter((w) => w.status === "open" || w.status === "opens_soon").slice(0, 3)); })
+      .catch(() => { if (live) setRows([]); });
+    return () => { live = false; };
   }, [lang]);
   if (!rows.length) return null;
   return (

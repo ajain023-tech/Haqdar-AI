@@ -3,7 +3,7 @@
 // for you and family members (ages only), plus "what if" life events.
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
 import { errorText } from "@/lib/api";
 import { inr } from "@/lib/i18n";
@@ -57,11 +57,14 @@ function FutureView() {
   }, [params]);
   useEffect(() => { if (loaded) try { localStorage.setItem("haqdar.future.members", JSON.stringify(members)); } catch { /* blocked */ } }, [members, loaded]);
 
+  const seq = useRef(0);
   function run(event: string | null = null, list: Member[] = members) {
     if (!profile) return;
     setErr(null);
     const clean = list.filter((m) => m.age !== undefined && !Number.isNaN(m.age));
-    forecast(profile, clean, years, event, lang).then((r) => { setData(r); setEv(r.event); }).catch((e) => setErr(errorText(e, lang)));
+    const mine = ++seq.current;    // only the newest request may set the result (no reply in an older language)
+    forecast(profile, clean, years, event, lang).then((r) => { if (mine === seq.current) { setData(r); setEv(r.event); } })
+      .catch((e) => { if (mine === seq.current) setErr(errorText(e, lang)); });
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (loaded) run(evId); }, [params.get("p"), lang, loaded]);

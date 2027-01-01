@@ -9,7 +9,7 @@ import { formatDate } from "@/components/SchemeCard";
 import { errorText, speak } from "@/lib/api";
 import { inr } from "@/lib/i18n";
 import { downloadPost, loadHave, makePlan, planBody, type Plan, type PlanStep } from "@/lib/journey";
-import { decodeProfile } from "@/lib/share";
+import { decodeProfile, encodeProfile, loadProfile } from "@/lib/share";
 
 const L = {
   en: {
@@ -21,6 +21,9 @@ const L = {
     clash: "We left out schemes that clash with better ones:", empty: "No steps yet: we need a few more details to find schemes for you.",
     back: "Back to results", nearest: "Nearest", shareText: "My Haqdar plan: {n} steps in {w} weeks to claim about {amt} a year in government schemes. Make yours:",
     noDeadline: "No deadlines in this plan.",
+    askTitle: "First, tell us a little about yourself",
+    askText: "Your plan is built from your details (state, age, work…). Nothing is stored on our servers.",
+    askSaved: "Use my saved details", askChat: "Tell us in the chat", askSteps: "Answer step by step",
   },
   hi: {
     title: "मेरा हक़दार प्लान", making: "आपका प्लान बन रहा है…", week: "हफ़्ता", total: "लगभग {amt} सालाना", steps: "{n} कदम",
@@ -31,6 +34,9 @@ const L = {
     clash: "जो योजनाएँ बेहतर योजनाओं से टकराती थीं, उन्हें छोड़ दिया:", empty: "अभी कोई कदम नहीं: योजनाएँ ढूँढने के लिए थोड़ी और जानकारी चाहिए।",
     back: "नतीजों पर वापस", nearest: "नज़दीकी", shareText: "मेरा हक़दार प्लान: {w} हफ़्तों में {n} कदम, सरकारी योजनाओं से लगभग {amt} सालाना। अपना प्लान बनाएँ:",
     noDeadline: "इस प्लान में कोई आख़िरी तारीख़ नहीं है।",
+    askTitle: "पहले अपने बारे में थोड़ा बताइए",
+    askText: "प्लान आपकी जानकारी (राज्य, उम्र, काम…) से बनता है। हम कुछ भी अपने सर्वर पर नहीं रखते।",
+    askSaved: "मेरी सहेजी जानकारी इस्तेमाल करें", askChat: "चैट में बताइए", askSteps: "एक-एक सवाल का जवाब दें",
   },
 };
 
@@ -38,6 +44,26 @@ function hashKey(s: string): string {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
+}
+
+/** /plan without a profile: ask for details instead of a dead end. */
+function AskDetails({ l }: { l: (typeof L)["en"] }) {
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => {
+    const p = loadProfile();
+    if (p && Object.keys(p).length) setSaved(`/plan?p=${encodeProfile(p)}`);
+  }, []);
+  return (
+    <section data-testid="plan-ask" className="card space-y-3">
+      <h1 className="text-xl font-bold">{l.askTitle}</h1>
+      <p className="text-sm text-stone-600">{l.askText}</p>
+      <div className="flex flex-col gap-2">
+        {saved && <Link href={saved} className="btn-primary">{l.askSaved}</Link>}
+        <Link href="/" className={saved ? "btn-secondary" : "btn-primary"}>💬 {l.askChat}</Link>
+        <Link href="/sahayak" className="btn-secondary">🙋 {l.askSteps}</Link>
+      </div>
+    </section>
+  );
 }
 
 function PlanView() {
@@ -111,7 +137,7 @@ function PlanView() {
     }
   }
 
-  if (!profile) return <p className="card">{t.notFound}</p>;
+  if (!profile) return <AskDetails l={l} />;
   const total = plan?.steps.length ?? 0;
   const ticked = plan?.steps.filter((s) => done[s.id]).length ?? 0;
 
