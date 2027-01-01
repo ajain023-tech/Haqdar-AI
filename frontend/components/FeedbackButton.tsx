@@ -4,10 +4,10 @@
 import { useEffect, useRef, useState } from "react";
 import { errorText, sendFeedback } from "@/lib/api";
 import type { Profile, Verdict } from "@/lib/types";
+import { PROFILE_FIELDS } from "@/lib/share";
 import { usePrefs } from "./Prefs";
 
-const FIELDS: (keyof Profile)[] = ["state", "age", "gender", "occupation", "annual_income", "land_acres",
-  "social_category", "disability", "bpl", "marital_status", "residence", "minority"];
+const FIELDS = PROFILE_FIELDS;
 
 const L = {
   en: { open: "This verdict looks wrong", title: "Tell us what's wrong", shown: "We said", reason: "What should it be, and why? (optional)",

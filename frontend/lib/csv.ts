@@ -1,10 +1,11 @@
 // Helper-mode CSV: header row + comma-separated values -> profiles. Unknown columns (e.g. a name) are dropped.
+import { PROFILE_FIELDS } from "./share";
 import type { Profile } from "./types";
 
-const NUMERIC = new Set(["age", "annual_income", "land_acres"]);
-const BOOLEAN = new Set(["bpl", "disability", "minority"]);
-const ALLOWED = new Set(["ref", "group", "state", "age", "gender", "occupation", "annual_income", "land_acres",
-  "social_category", "disability", "bpl", "marital_status", "residence", "minority", "applied", "documents"]);
+const NUMERIC = new Set(["age", "annual_income", "land_acres", "children", "girl_children"]);
+const BOOLEAN = new Set(["bpl", "disability", "minority", "pregnant", "ex_serviceman", "labour_card", "family_death",
+  "marriage_planned"]);
+const ALLOWED = new Set<string>(["ref", "group", ...PROFILE_FIELDS, "applied", "documents"]);
 const LIST = new Set(["applied", "documents"]);   // semicolon-separated: scheme slugs / names, documents the person has
 
 /** Minimal CSV: header row, comma-separated, optional double quotes. Unknown columns (e.g. name) are dropped. */

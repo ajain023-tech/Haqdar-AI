@@ -2,8 +2,12 @@
 // base64url-encoded in the URL: /result?p=<profile>.
 import type { Profile } from "./types";
 
-const FIELDS: (keyof Profile)[] = ["state", "age", "gender", "occupation", "annual_income", "land_acres",
-  "social_category", "disability", "bpl", "marital_status", "residence", "minority"];
+// Every eligibility field (same list as backend/rules/profile.py PROFILE_FIELDS; tests/share.test.mjs checks it).
+// A field missing here was silently dropped from links and the saved profile (pregnant, children, education, ...).
+export const PROFILE_FIELDS: (keyof Profile)[] = ["state", "age", "gender", "occupation", "annual_income", "land_acres",
+  "social_category", "disability", "bpl", "marital_status", "residence", "minority", "education", "pregnant", "children",
+  "girl_children", "ration_card", "ex_serviceman", "labour_card", "family_death", "marriage_planned"];
+const FIELDS = PROFILE_FIELDS;
 
 const SAVED_KEY = "haqdar.profile";
 
