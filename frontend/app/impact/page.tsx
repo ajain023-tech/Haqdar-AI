@@ -1,15 +1,18 @@
 // Impact & trust (F29): evaluation numbers, latency, cost and the privacy design, as published in the README.
 // Static on purpose: every number here has a date and a reproducible command in the README "Evaluation" section.
 import Link from "next/link";
+import ACC from "@/data/accuracy.json"; // written by `python -m eval.accuracy --live --save frontend/data/accuracy.json`
 
 export const metadata = { title: "Impact & trust · Haqdar AI" };
 
 const EVAL = [
-  { setup: "Vector only", recall: "83%", faith: "—", elig: "—", refusal: "—" },
-  { setup: "+ BM25 hybrid", recall: "82%", faith: "—", elig: "—", refusal: "—" },
-  { setup: "+ Reranker", recall: "86%", faith: "—", elig: "—", refusal: "—" },
-  { setup: "+ Rule engine + self-check", recall: "85%", faith: "100%", elig: "54% live · 98% with drafted rules", refusal: "10/10" },
+  { setup: "Vector only", recall: "83%", faith: "—", refusal: "—" },
+  { setup: "+ BM25 hybrid", recall: "82%", faith: "—", refusal: "—" },
+  { setup: "+ Reranker", recall: "86%", faith: "—", refusal: "—" },
+  { setup: "+ Rule engine + self-check", recall: "85%", faith: "100%", refusal: "10/10" },
 ];
+const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const LATENCY = [
   ["POST /eligibility", "510", "14,000"], ["POST /search (hybrid)", "510", "31,000"], ["GET /schemes/{slug}", "1,400", "30,000"],
   ["GET /offices", "540", "870"], ["POST /check", "6,000", "34,000"], ["GET /coverage", "290", "30,000"],
@@ -37,13 +40,18 @@ export default function ImpactPage() {
         <h2 className="text-lg font-semibold">Answer quality (live database, 15 Dec 2026)</h2>
         <p className="text-xs text-stone-500">100 questions (40 Hindi, 30 Hinglish, 30 English) + 10 trick questions about schemes that don&apos;t exist; 5,266 schemes.</p>
         <table className="w-full text-left text-sm">
-          <thead><tr className="border-b text-xs text-stone-500"><th className="py-1">Setup</th><th>Recall@5</th><th>Faithfulness</th><th>Eligibility</th><th>Trick refusals</th></tr></thead>
+          <thead><tr className="border-b text-xs text-stone-500"><th className="py-1">Setup</th><th>Recall@5</th><th>Faithfulness</th><th>Trick refusals</th></tr></thead>
           <tbody>{EVAL.map((r) => (
-            <tr key={r.setup} className="border-b border-stone-100"><td className="py-1">{r.setup}</td><td>{r.recall}</td><td>{r.faith}</td><td>{r.elig}</td><td>{r.refusal}</td></tr>
+            <tr key={r.setup} className="border-b border-stone-100"><td className="py-1">{r.setup}</td><td>{r.recall}</td><td>{r.faith}</td><td>{r.refusal}</td></tr>
           ))}</tbody>
         </table>
-        <p className="text-xs text-stone-600">Live eligibility accuracy was 54% because a nightly pass overwrote hand-drafted criteria; that bug is
-          fixed in this release and the drafted rules score 98% (60/61) offline. Offline regression run: recall 95%, 10/10 trick refusals, 0 false refusals.</p>
+      </section>
+
+      <section className="card space-y-1">
+        <h2 className="text-lg font-semibold">Eligibility accuracy ({ACC.source === "live" ? "live database" : "offline sample"}, {day(ACC.date)})</h2>
+        <p className="text-sm"><b>{pct(ACC.accuracy)}</b>: {ACC.correct} of {ACC.checks} checks right over {ACC.people} sample people
+          (each checked against the scheme&apos;s official rules{ACC.skipped ? `; ${ACC.skipped} skipped because the scheme isn't loaded` : ""}).</p>
+        <p className="text-xs text-stone-500">Rule engine only, no AI. Reproduce with <code>{ACC.command}</code>.</p>
       </section>
 
       <section className="card space-y-2 overflow-x-auto">

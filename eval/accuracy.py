@@ -2,6 +2,7 @@
 
     python -m eval.accuracy                 # score + every miss, on the committed offline sample (CI)
     python -m eval.accuracy --live          # the same people against the live database
+    python -m eval.accuracy --live --save frontend/data/accuracy.json   # the dated score shown on /impact
 
 Expected results come from each scheme's official rules (eval/accuracy/people.json, with the reason for each). Codes:
 eligible | maybe | no | not_eligible (maybe or no: the official answer depends on something the person hasn't said)
@@ -10,6 +11,7 @@ eligible | maybe | no | not_eligible (maybe or no: the official answer depends o
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import sys
@@ -52,6 +54,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--live", action="store_true", help="use the configured database instead of the offline sample")
     ap.add_argument("--min", type=float, default=0.0, help="exit 1 below this accuracy")
+    ap.add_argument("--save", metavar="PATH", help="write the dated score (no misses) to this JSON file")
     args = ap.parse_args()
     if args.live:
         from backend.rag.store import get_store
@@ -66,6 +69,13 @@ def main() -> None:
     for m in res["misses"]:
         print(f"  MISS {m['person']:>20} {m['slug']:<14} expected {m['expected']:<12} got {m['got']:<8} "
               f"{'; '.join(m['reasons'])[:80]} {('missing: ' + ', '.join(m['missing'])) if m['missing'] else ''}")
+    if args.save:
+        summary = {"date": datetime.date.today().isoformat(), "source": "live" if args.live else "offline",
+                   "command": "python -m eval.accuracy" + (" --live" if args.live else ""),
+                   **{k: res[k] for k in ("people", "checks", "correct", "skipped", "accuracy")}}
+        with open(args.save, "w", encoding="utf-8") as fh:
+            json.dump(summary, fh, indent=2)
+            fh.write("\n")
     if res["accuracy"] < args.min:
         sys.exit(1)
 

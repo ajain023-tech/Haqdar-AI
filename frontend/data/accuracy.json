@@ -1,0 +1,10 @@
+{
+  "date": "2027-01-01",
+  "source": "live",
+  "command": "python -m eval.accuracy --live",
+  "people": 51,
+  "checks": 166,
+  "correct": 138,
+  "skipped": 3,
+  "accuracy": 0.8313
+}
