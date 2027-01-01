@@ -130,3 +130,80 @@ def find_state(text: str) -> Optional[str]:
     hits = [(m.start(), -len(m.group(0)), ALIASES[m.group(0)]) for m in _ALIAS_RE.finditer(prepped.casefold())]
     hits += [(m.start(), -len(m.group(0)), {**SHORT_CODES, **_DOTTED_CODES}[m.group(0)]) for m in _CODE_RE.finditer(prepped)]
     return min(hits)[2] if hits else None
+
+
+# Big cities / district towns -> state, for "I live in Lucknow". Only unambiguous names: a city that exists in two
+# states (Aurangabad, Bilaspur, Hamirpur, Pratapgarh, ...) is left out, so the follow-up asks for the state instead.
+_CITIES: Dict[str, List[str]] = {
+    "Uttar Pradesh": ["lucknow", "लखनऊ", "kanpur", "कानपुर", "varanasi", "banaras", "वाराणसी", "बनारस", "prayagraj",
+                      "allahabad", "प्रयागराज", "agra", "आगरा", "meerut", "मेरठ", "ghaziabad", "गाज़ियाबाद", "गाजियाबाद",
+                      "noida", "नोएडा", "gorakhpur", "गोरखपुर", "bareilly", "बरेली", "aligarh", "अलीगढ़", "moradabad",
+                      "मुरादाबाद", "jhansi", "झांसी", "ayodhya", "अयोध्या", "mathura", "मथुरा", "saharanpur", "सहारनपुर",
+                      "firozabad", "etawah", "sitapur", "सीतापुर", "hardoi", "हरदोई", "barabanki", "बाराबंकी", "azamgarh",
+                      "आजमगढ़", "jaunpur", "जौनपुर", "ballia", "बलिया", "gonda", "गोंडा", "bahraich", "बहराइच", "lakhimpur",
+                      "unnao", "उन्नाव", "rae bareli", "raebareli", "रायबरेली", "sultanpur", "सुल्तानपुर", "mirzapur",
+                      "मिर्ज़ापुर", "deoria", "देवरिया", "shahjahanpur", "budaun", "muzaffarnagar"],
+    "Bihar": ["patna", "पटना", "muzaffarpur", "मुजफ्फरपुर", "bhagalpur", "भागलपुर", "darbhanga",
+              "दरभंगा", "purnia", "पूर्णिया", "begusarai", "बेगूसराय", "arrah", "chhapra", "छपरा", "siwan",
+              "सीवान", "nalanda", "नालंदा", "samastipur", "समस्तीपुर", "sitamarhi", "motihari", "madhubani", "मधुबनी",
+              "katihar", "saharsa", "bettiah", "hajipur", "हाजीपुर", "buxar", "बक्सर"],
+    "Rajasthan": ["jaipur", "जयपुर", "jodhpur", "जोधपुर", "udaipur", "उदयपुर", "ajmer", "अजमेर",
+                  "bikaner", "बीकानेर", "alwar", "अलवर", "bharatpur", "भरतपुर", "sikar", "सीकर", "barmer", "बाड़मेर",
+                  "jaisalmer", "जैसलमेर", "bhilwara", "भीलवाड़ा", "chittorgarh", "चित्तौड़गढ़", "tonk", "टोंक", "nagaur",
+                  "नागौर", "churu", "चूरू", "jhunjhunu", "झुंझुनू", "dausa", "दौसा", "banswara", "बांसवाड़ा", "dungarpur"],
+    "Madhya Pradesh": ["bhopal", "भोपाल", "indore", "इंदौर", "gwalior", "ग्वालियर", "jabalpur", "जबलपुर", "ujjain",
+                       "उज्जैन", "rewa", "रीवा", "satna", "सतना", "ratlam", "रतलाम", "chhindwara",
+                       "छिंदवाड़ा", "vidisha", "विदिशा", "morena", "मुरैना", "bhind", "भिंड", "shivpuri", "dewas", "देवास"],
+    "Maharashtra": ["mumbai", "bombay", "मुंबई", "pune", "पुणे", "nagpur", "नागपुर", "nashik", "नाशिक", "thane", "ठाणे",
+                    "solapur", "सोलापुर", "kolhapur", "कोल्हापुर", "amravati", "अमरावती", "nanded", "नांदेड़", "latur",
+                    "लातूर", "akola", "अकोला", "jalgaon", "जलगांव", "ahmednagar", "ahilyanagar", "sangli", "सांगली",
+                    "satara", "सातारा", "beed", "बीड", "yavatmal", "यवतमाल", "wardha", "वर्धा", "chandrapur", "चंद्रपुर",
+                    "sambhajinagar"],
+    "Gujarat": ["ahmedabad", "अहमदाबाद", "surat", "सूरत", "vadodara", "baroda", "वडोदरा", "rajkot", "राजकोट",
+                "bhavnagar", "भावनगर", "jamnagar", "जामनगर", "gandhinagar", "गांधीनगर", "junagadh", "जूनागढ़", "bhuj", "kutch", "kachchh", "mehsana", "morbi"],
+    "Karnataka": ["bengaluru", "bangalore", "बेंगलुरु", "बैंगलोर", "mysuru", "mysore", "मैसूर", "hubli", "hubballi",
+                  "dharwad", "mangaluru", "mangalore", "belagavi", "belgaum", "kalaburagi", "gulbarga", "davanagere",
+                  "ballari", "bellary", "shivamogga", "shimoga", "tumakuru", "tumkur", "vijayapura", "raichur"],
+    "Tamil Nadu": ["chennai", "madras", "चेन्नई", "coimbatore", "madurai", "मदुरै", "tiruchirappalli", "trichy", "salem",
+                   "tirunelveli", "erode", "vellore", "thoothukudi", "tuticorin", "thanjavur", "dindigul", "kanchipuram"],
+    "Kerala": ["thiruvananthapuram", "trivandrum", "kochi", "cochin", "ernakulam", "kozhikode", "calicut", "thrissur",
+               "kollam", "kannur", "alappuzha", "alleppey", "palakkad", "malappuram", "kottayam"],
+    "Telangana": ["hyderabad", "हैदराबाद", "warangal", "वारंगल", "karimnagar", "nizamabad", "khammam", "secunderabad"],
+    "Andhra Pradesh": ["visakhapatnam", "vizag", "vijayawada", "guntur", "nellore", "tirupati", "kurnool", "kakinada",
+                       "rajahmundry", "amaravati andhra", "anantapur", "kadapa"],
+    "West Bengal": ["kolkata", "calcutta", "कोलकाता", "howrah", "हावड़ा", "durgapur", "asansol", "siliguri", "सिलीगुड़ी",
+                    "bardhaman", "burdwan", "malda", "kharagpur", "murshidabad", "darjeeling", "दार्जिलिंग"],
+    "Odisha": ["bhubaneswar", "भुवनेश्वर", "cuttack", "कटक", "rourkela", "sambalpur", "berhampur",
+               "brahmapur", "balasore", "koraput", "mayurbhanj"],
+    "Punjab": ["ludhiana", "लुधियाना", "amritsar", "अमृतसर", "jalandhar", "जालंधर", "patiala", "पटियाला", "bathinda",
+               "mohali", "मोहाली", "pathankot", "moga", "ferozepur", "firozpur"],
+    "Haryana": ["gurugram", "gurgaon", "गुरुग्राम", "गुड़गांव", "faridabad", "फरीदाबाद", "panipat", "पानीपत", "ambala",
+                "अंबाला", "rohtak", "रोहतक", "hisar", "हिसार", "karnal", "करनाल", "sonipat", "सोनीपत", "panchkula",
+                "bhiwani", "sirsa", "jind", "kurukshetra", "rewari"],
+    "Delhi": ["new delhi", "नई दिल्ली", "dilli", "दिल्ली"],
+    "Jharkhand": ["ranchi", "रांची", "jamshedpur", "जमशेदपुर", "dhanbad", "धनबाद", "bokaro", "बोकारो", "hazaribagh",
+                  "deoghar", "देवघर", "giridih", "dumka"],
+    "Chhattisgarh": ["raipur", "रायपुर", "bhilai", "भिलाई", "durg", "दुर्ग", "korba", "कोरबा", "rajnandgaon", "jagdalpur",
+                     "ambikapur"],
+    "Uttarakhand": ["dehradun", "देहरादून", "haridwar", "हरिद्वार", "rishikesh", "ऋषिकेश", "haldwani", "हल्द्वानी",
+                    "nainital", "नैनीताल", "roorkee", "rudrapur", "almora", "अल्मोड़ा"],
+    "Himachal Pradesh": ["shimla", "शिमला", "dharamshala", "धर्मशाला", "solan", "सोलन", "kullu", "कुल्लू",
+                         "manali", "मनाली", "kangra", "कांगड़ा", "chamba"],
+    "Assam": ["guwahati", "गुवाहाटी", "dibrugarh", "डिब्रूगढ़", "silchar", "jorhat", "tezpur", "nagaon", "tinsukia"],
+    "Jammu And Kashmir": ["srinagar", "श्रीनगर", "jammu city", "anantnag", "baramulla", "udhampur", "kathua"],
+    "Goa": ["panaji", "panjim", "margao", "vasco da gama", "mapusa"],
+    "Tripura": ["agartala"], "Meghalaya": ["shillong"], "Manipur": ["imphal"], "Mizoram": ["aizawl"],
+    "Nagaland": ["kohima", "dimapur"], "Arunachal Pradesh": ["itanagar"], "Sikkim": ["gangtok"],
+    "Chandigarh": ["चंडीगढ़"], "Puducherry": ["pondicherry", "pondy"], "Ladakh": ["leh", "kargil"],
+}
+CITY_STATE: Dict[str, str] = {c: s for s, cities in _CITIES.items() for c in cities}
+_CITY_RE = re.compile(rf"(?<![{_WORD}\-])(?:{'|'.join(re.escape(c) for c in sorted(CITY_STATE, key=len, reverse=True))})"
+                      rf"(?![{_WORD}\-])")
+
+
+def find_city_state(text: str) -> Optional[str]:
+    """State of the first known city named in free text ("Lucknow" -> Uttar Pradesh), or None."""
+    if not text:
+        return None
+    m = _CITY_RE.search(unicodedata.normalize("NFC", text).casefold())
+    return normalise_state(CITY_STATE[m.group(0)]) if m else None
