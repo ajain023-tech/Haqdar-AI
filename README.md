@@ -434,10 +434,10 @@ Steps:
 1. **Database:** `python -c "from backend.rag.store import PgStore; from backend.core.config import get_settings; PgStore.init_schema(get_settings().database_url)"`
 2. **Data:** `python -m scripts.load_hf_dataset --from-jsonl eval/corpus_sample.jsonl --state any`, then
    `python -m ingest.refresh --offline` (scraped pages) and `python -m ingest.verify apply-drafts`.
-3. **API:** from the repo root, `vercel deploy --prod` (project `haqdar-api`), with the variables from `.env`
+3. **API:** pushing to `main` deploys project `haqdar-api` (repo root; or `vercel deploy --prod` there), with the variables from `.env`
    (`DATABASE_URL`, `UPSTASH_*`, `GEMINI_API_KEY`, `LLM_*`, `LANGFUSE_*`, `SARVAM_API_KEY`, `ADMIN_TOKEN`,
    `RERANK_PROVIDER=llm`, `DB_POOL_MAX=2`, `CORS_ORIGINS`).
-4. **Frontend:** from `frontend/`, `vercel deploy --prod` (project `haqdar-ai`) with `NEXT_PUBLIC_API_URL`.
+4. **Frontend:** pushing to `main` deploys project `haqdar-ai` (Vercel root directory `frontend`) with `NEXT_PUBLIC_API_URL`.
 5. **GitHub:** secrets `DATABASE_URL`, `GEMINI_API_KEY` (nightly refresh) and variable `API_URL` (keep-warm ping).
 
 Check the free-tier limits on the day (Gemini quotas changed during the build) and use `/metrics` as the usage log.
