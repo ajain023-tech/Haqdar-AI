@@ -325,9 +325,8 @@ Recall by language for the last row: Hindi 88%, Hinglish 83%, English 83%. How t
   215), and many state schemes share names with central ones. The reranker adds 3–4 points.
 - **Eligibility accuracy 54%** (this 15 Dec run, 61 checks) is out of date. The current number comes from the
   50-person accuracy test (`python -m eval.accuracy --live --save frontend/data/accuracy.json`), which is what
-  /impact shows: **83.1% (138/166 checks, 51 people) on the live database, 1 Jan 2027**. Most misses are
-  "maybe" where the official answer is "eligible", because hand-drafted criteria are not yet applied to the live
-  database (`python -m ingest.verify apply-drafts`).
+  /impact shows: **99.4% (165/166 checks, 51 people) on the live database, 1 Jan 2027**, after the hand-drafted
+  criteria were applied (`python -m ingest.verify apply-drafts`; the nightly refresh now keeps them).
 - **Latency** includes free-tier waits: with `LLM_WAIT_ON_LIMIT=1` a rate-limited call sleeps until Gemini accepts
   it, so p95 measures the quota more than the pipeline. 20 of the reranker's replies were malformed in this run;
   the parser now accepts the other shapes Gemini returns.

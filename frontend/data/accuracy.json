@@ -4,7 +4,7 @@
   "command": "python -m eval.accuracy --live",
   "people": 51,
   "checks": 166,
-  "correct": 138,
+  "correct": 165,
   "skipped": 3,
-  "accuracy": 0.8313
+  "accuracy": 0.994
 }
