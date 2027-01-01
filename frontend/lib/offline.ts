@@ -7,7 +7,7 @@ import type { CheckResult, EligibilityResponse, Lang, Profile, Verdict } from ".
 
 export const OFFLINE_CACHE = "haqdar-offline-v1";
 const META_KEY = "haqdar.offline.meta";
-const BUNDLE_VERSION = 2;   // backend/features/offline.py VERSION
+const BUNDLE_VERSION = 3;   // backend/features/offline.py VERSION
 export const OFFLINE_ON = process.env.NEXT_PUBLIC_OFFLINE_ENGINE !== "0";
 
 export const bundleUrl = (state?: string | null) => `${API_URL}/criteria/export?state=${encodeURIComponent(state || "")}`;
@@ -39,7 +39,7 @@ async function loadBundle(state?: string | null): Promise<Bundle | null> {
     }
     if (!hit) return null;
     const b = (await hit.json()) as Bundle;
-    // bundles before version 2 lack the special conditions (criteria._requires): their verdicts would be too generous
+    // older bundles lack the special conditions (v2) or the "any one of" groups (v3): their verdicts would be wrong
     return b.version >= BUNDLE_VERSION ? b : null;
   } catch {
     return null;

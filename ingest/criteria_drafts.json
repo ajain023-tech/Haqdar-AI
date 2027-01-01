@@ -360,12 +360,68 @@
     "key": "pregnant",
     "field": "pregnant",
     "op": "true"
+   },
+   {
+    "key": "any_one",
+    "op": "either",
+    "options": [
+     {
+      "key": "social_category",
+      "field": "social_category",
+      "op": "any_of",
+      "values": [
+       "SC",
+       "ST"
+      ]
+     },
+     {
+      "key": "disability",
+      "field": "disability",
+      "op": "true"
+     },
+     {
+      "key": "bpl",
+      "field": "bpl",
+      "op": "true"
+     },
+     {
+      "key": "ration_card",
+      "field": "ration_card",
+      "op": "any_of",
+      "values": [
+       "AAY",
+       "PHH"
+      ]
+     },
+     {
+      "key": "occupation",
+      "field": "occupation",
+      "op": "any_of",
+      "values": [
+       "farmer"
+      ]
+     },
+     {
+      "key": "annual_income",
+      "field": "annual_income",
+      "op": "max",
+      "value": 800000
+     }
+    ],
+    "values": [
+     "SC / ST",
+     "persons with disability",
+     "BPL household",
+     "AAY / PHH",
+     "farmer",
+     "family income up to ₹800,000"
+    ]
    }
   ],
   "not_expressible": [
    "for the first live birth (second child too if it is a girl)",
-   "from a disadvantaged section: SC/ST, disabled, BPL card, PMJAY, e-Shram, PM-Kisan, MGNREGA job card or family income under ₹8 lakh",
-   "not a regular government / PSU employee"
+   "not a regular government / PSU employee",
+   "if none of those: holds a PMJAY, e-Shram or MGNREGA card"
   ],
   "count_money": true,
   "evidence": "The applicant should be of at least 19 years old and a pregnant women. The applicant should be employed and experiencing wage-loss due to the pregnancy. The scheme is applicable only for the first live birth. Eligible beneficiary can apply for the benefit under PMMVY scheme within 270 days from the child birth. If a beneficiary delivers twins/ triplets/ quadruplets in her second pregnancy, with one or more children being girl, she will receive incentive for second girl child as per the PMMVY 2.0"

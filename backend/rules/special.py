@@ -107,10 +107,39 @@ NICHE = re.compile(r"\b(coconut|toddy|kera|beedi|cine workers?|iomc|lsdm|mine wo
                    r"adoption|energy audit|composition scheme|gst|tax ?payers?|home guards?|police personnel|"
                    r"tourism|pilgrims?|yatra|solar rooftop)\b",
                    re.I)
+# Limited to growers of one crop / one commodity board (a farmer grows something else unless they say so).
+CROP = re.compile(r"\b(coffee|rubber|cardamom|spices? board|pepper|arecanut|areca|cashew|coconut|tobacco|jute|silk|"
+                  r"sericulture|mulberry|tussar|muga|eri silk|lac|tea growers?|small tea|sugarcane|cotton|"
+                  r"saffron|apple growers?|bamboo|mushroom|rubber plantations?|tappers?)\b", re.I)
+# In a condition line a crop only limits the scheme when it is about growing it ("coffee holding", "rubber growers"),
+# not when it is one crop in a list of what a general farm scheme supports.
+CROP_LINE = re.compile(CROP.pattern[:-3] + r")\s+(growers?|cultivators?|farmers?|planters?|plantations?|holdings?|"
+                       r"tappers?|estates?|gardens?)\b", re.I)
+# Limited to the staff (or the children / pensioners) of one employer.
+EMPLOYER = re.compile(
+    r"\b((central|state|union) government (employees?|servants?|officials?|pensioners?)|government (employees?|"
+    r"servants?|pensioners?)|govt\.? (employees?|servants?)|psu employees?|public sector (undertaking )?employees?|"
+    r"railway (employees?|staff|servants?)|employees? of (the )?\w+|(bank|university|court|police|defence|postal) "
+    r"(employees?|staff|personnel)|serving (and|or) retired|in-?service|central government health scheme)\b", re.I)
+NEGATED = re.compile(r"\b(not|no|nor|never|exclud\w*|except|other than|ineligible|shall not|cannot|won't)\b", re.I)
+# Limited to one named community / caste / tribe (beyond the SC / ST / OBC / minority fields the profile has).
+COMMUNITY_GROUP = re.compile(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+)?) ((?i:community|communities|samaj|samaaj|tribes?))\b")
+_NOT_A_COMMUNITY = {"the", "scheduled", "backward", "minority", "minorities", "other", "tribal", "local", "rural",
+                    "urban", "weaker", "business", "farming", "fishing", "artisan", "student", "women", "youth",
+                    "particularly vulnerable", "denotified", "nomadic", "all", "any", "for", "of", "meritorious",
+                    "unemployed", "poor", "economically", "educationally", "socially", "religious", "linguistic",
+                    "marginalised", "marginalized", "deprived", "such", "these", "their", "weaker", "indigenous",
+                    "farmer", "farmers", "tribe", "tribes", "community", "minority community"}
 _STATE_PATTERN = re.compile(r"\b(" + "|".join(re.escape(s) for s in sorted(STATES, key=len, reverse=True)) + r")\b",
                             re.I)
 _CANON = {s.lower(): s for s in STATES}
 NORTH_EAST = ["Arunachal Pradesh", "Assam", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Sikkim", "Tripura"]
+
+
+def _says_who(line: str, at: int) -> bool:
+    """An employer in a condition line limits the scheme when the line opens with it ("Central Government employees,
+    pensioners ...") or says the applicant must be one, not when it is a guarantor or one item of a list."""
+    return at <= 3 or bool(re.search(r"\b(must|should|shall) be (an? )?(serving |retired )?$", line[:at], re.I))
 
 
 def _text(scheme: Dict[str, Any]) -> Tuple[str, List[str]]:
@@ -148,6 +177,20 @@ def _derive(name: str, lines: Tuple[str, ...], has_occ: bool, has_disability: bo
     niche = NICHE.search(name) or next((m for m in (NICHE.search(ln) for ln in lines) if m), None)
     if niche:
         add({"key": "group", "op": "confirm", "values": [niche.group(1).lower()]})
+    positive = [ln for ln in lines if not NEGATED.search(ln)]      # "not a government employee" is an exclusion
+    crop = CROP.search(name) or next((m for m in (CROP_LINE.search(ln) for ln in positive) if m), None)
+    if crop:
+        add({"key": "crop", "op": "confirm", "values": [crop.group(1).lower()]})
+    # the official condition line says it best ("Central Government employees"); the name is the fallback
+    employer = next((m for ln in positive for m in [EMPLOYER.search(ln)] if m and _says_who(ln, m.start())), None) \
+        or EMPLOYER.search(name)
+    if employer:
+        add({"key": "employer", "op": "confirm", "values": [employer.group(1).lower()]})
+    for src in (name, *positive):
+        m = COMMUNITY_GROUP.search(src)
+        if m and not any(w.lower() in _NOT_A_COMMUNITY for w in m.group(1).split()):
+            add({"key": "caste_community", "op": "confirm", "values": [m.group(1)]})
+            break
     if hit(TEA):
         add({"key": "tea_worker", "field": "occupation", "op": "any_of", "values": ["tea_worker"]})
     research = bool(RESEARCH.search(name))
@@ -209,20 +252,84 @@ def _derive(name: str, lines: Tuple[str, ...], has_occ: bool, has_disability: bo
     return tuple(tuple(sorted(r.items())) for r in reqs), open_lines
 
 
+# ---- "any one of" groups ----
+# Fields that say who a scheme targets. Machine extraction sometimes turned an official "any one of: SC/ST, disabled,
+# BPL, farmer, income under 8 lakh" list into five separate rules (all required). Three or more of them set at once
+# on machine-extracted criteria is that mistake: they are read back as one group.
+TARGET_FIELDS = ("social_category", "disability", "bpl", "minority", "occupation")
+GROUPABLE = TARGET_FIELDS + ("annual_income", "marital_status", "residence", "gender", "land_acres")
+
+
+def option(fld: str, value: Any) -> Optional[Dict[str, Any]]:
+    """One criteria field -> one requirement option (for an "either" group)."""
+    if value in (None, [], {}, "any"):
+        return None
+    if fld in ("disability", "bpl", "minority"):
+        return {"key": fld, "field": fld, "op": "true"} if value is True else None
+    if fld in ("annual_income", "land_acres", "age"):
+        if not isinstance(value, dict):
+            return None
+        if value.get("max") is not None:
+            return {"key": fld, "field": fld, "op": "max", "value": value["max"]}
+        if value.get("min") is not None:
+            return {"key": fld, "field": fld, "op": "min", "value": value["min"]}
+        return None
+    vals = [value] if isinstance(value, str) else list(value)
+    return {"key": fld, "field": fld, "op": "any_of", "values": [str(v) for v in vals]} if vals else None
+
+
+def group_requirement(options: List[Dict[str, Any]], soft: bool = False) -> Dict[str, Any]:
+    """soft: a group the engine inferred (not one the official text or a person stated). Meeting it is not enough for
+    "eligible" (at best "maybe"); meeting none of its options is still "no"."""
+    req = {"key": "any_one", "op": "either", "options": options, "values": [option_label(o) for o in options]}
+    if soft:
+        req["soft"] = True
+    return req
+
+
+def _human(scheme: Dict[str, Any]) -> bool:
+    c = scheme.get("criteria") or {}
+    return scheme.get("verification") == "verified" or c.get("_extracted_by") in ("manual-draft", "human", "admin-edit")
+
+
+def effective_criteria(scheme: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """The structured criteria the engine checks one by one, and the "any one of" groups checked as a whole.
+
+    criteria._any_of (from extraction) holds explicit groups: [[option, ...], ...]. On machine-extracted criteria,
+    three or more target fields set at once are regrouped into one group (see TARGET_FIELDS)."""
+    c = dict(scheme.get("criteria") or {})
+    groups: List[Dict[str, Any]] = []
+    for g in c.get("_any_of") or []:
+        opts = [o for o in g if isinstance(o, dict) and o.get("op")]
+        if opts:
+            groups.append(group_requirement(opts))
+    if not _human(scheme) and "_requires" not in c:
+        set_targets = [f for f in TARGET_FIELDS if c.get(f) not in (None, [], {})]
+        if len(set_targets) >= 3:
+            fields = set_targets + [f for f in ("annual_income",) if (c.get(f) or {}).get("max") is not None]
+            opts = [o for o in (option(f, c.get(f)) for f in fields) if o]
+            for f in fields:
+                c[f] = None
+            groups.append(group_requirement(opts, soft=True))
+    return c, groups
+
+
 def requirements(scheme: Dict[str, Any]) -> Dict[str, Any]:
     """Special requirements + still-unchecked conditions for one scheme (precomputed values in criteria win)."""
     c = scheme.get("criteria") or {}
     if "_requires" in c:
         return {"requires": list(c.get("_requires") or []), "open": list(c.get("_open") or [])}
+    _, groups = effective_criteria(scheme)
     if c.get("_extracted_by") == "manual-draft" or scheme.get("verification") == "verified":
         # a person wrote these rules: they are complete; only show the text conditions to confirm
-        return {"requires": [], "open": [x for x in (c.get("_not_expressible") or []) if not TRIVIAL.search(str(x))]}
+        return {"requires": groups,
+                "open": [x for x in (c.get("_not_expressible") or []) if not TRIVIAL.search(str(x))]}
     name, lines = _text(scheme)
     tags = scheme.get("tags") or {}
     reqs, open_lines = _derive(name, tuple(lines), _occupation_known(c), c.get("disability") is True,
                                str(scheme.get("state") or "ALL"), tuple(tags.get("occupation") or []),
-                               bool(tags.get("isStudent")) and (tags.get("isStudent") or [""])[0] in ("Yes", "yes", True))
-    return {"requires": [dict(r) for r in reqs], "open": list(open_lines)}
+                               {str(x).lower() for x in tags.get("isStudent") or []} == {"yes"})
+    return {"requires": groups + [dict(r) for r in reqs], "open": list(open_lines)}
 
 
 def education_rank(level: Optional[str]) -> int:
@@ -277,6 +384,16 @@ LABELS: Dict[str, Dict[str, str]] = {
     "community": {"en": "community works / public services (nothing to apply for as a person)",
                   "hi": "सामुदायिक काम / सार्वजनिक सेवा (व्यक्तिगत आवेदन नहीं)",
                   "hinglish": "community kaam / public service (vyaktigat aavedan nahi)"},
+    "any_one": {"en": "any one of: {v}", "hi": "इनमें से कोई एक: {v}", "hinglish": "inmein se koi ek: {v}"},
+    "crop": {"en": "growers of {v} only: confirm on the official page",
+             "hi": "सिर्फ़ {v} उगाने वालों के लिए: आधिकारिक पेज पर पुष्टि करें",
+             "hinglish": "sirf {v} ugane walon ke liye: official page par confirm karein"},
+    "employer": {"en": "only for {v}: confirm on the official page",
+                 "hi": "सिर्फ़ इनके लिए: {v}; आधिकारिक पेज पर पुष्टि करें",
+                 "hinglish": "sirf {v} ke liye: official page par confirm karein"},
+    "caste_community": {"en": "only for the {v} community: confirm on the official page",
+                        "hi": "सिर्फ़ {v} समुदाय के लिए: आधिकारिक पेज पर पुष्टि करें",
+                        "hinglish": "sirf {v} samuday ke liye: official page par confirm karein"},
     "group": {"en": "a specific group ({v}): confirm on the official page",
               "hi": "एक ख़ास वर्ग ({v}): आधिकारिक पेज पर पुष्टि करें",
               "hinglish": "ek khaas varg ({v}): official page par confirm karein"},
@@ -284,6 +401,24 @@ LABELS: Dict[str, Dict[str, str]] = {
 for _key, _pat, _vals in OCC_FROM_NAME:
     LABELS.setdefault(_key, {"en": _vals[0].replace("_", " ") + "s", "hi": _vals[0].replace("_", " "),
                              "hinglish": _vals[0].replace("_", " ")})
+
+
+_OPTION_WORDS = {"disability": "persons with disability", "bpl": "BPL household", "minority": "religious minority",
+                 "annual_income": "family income up to ₹{v}", "land_acres": "land up to {v} acres"}
+
+
+def option_label(o: Dict[str, Any]) -> str:
+    """Short English text for one option of an "any one of" group ("SC / ST", "BPL household", ...)."""
+    fld = o.get("field") or o.get("key")
+    if o.get("op") in ("max", "min"):
+        v = o.get("value")
+        v = f"{int(v):,}" if isinstance(v, (int, float)) and float(v).is_integer() else str(v)
+        if o["op"] == "min":
+            return f"{fld.replace('_', ' ')} at least {v}"
+        return _OPTION_WORDS.get(fld, fld.replace("_", " ") + " up to {v}").format(v=v)
+    if o.get("op") == "true":
+        return _OPTION_WORDS.get(fld, fld.replace("_", " "))
+    return " / ".join(str(x).replace("_", " ") for x in o.get("values") or [])
 
 
 def label(req: Dict[str, Any], lang: str = "en") -> str:

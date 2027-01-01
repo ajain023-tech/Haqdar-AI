@@ -85,7 +85,7 @@ def run(max_calls: int = 200, state: Optional[str] = None, size: int = 5, log=pr
             extra = new.get("_not_expressible") or []
             # Official-tag fields stay as they are; the LLM fills the gaps.
             official = {k: v for k, v in old.items() if not k.startswith("_")} if "myscheme_tags" in str(old.get("_extracted_by", "")) else {}
-            merged = merge_criteria(official, {k: v for k, v in new.items() if not k.startswith("_")})
+            merged = merge_criteria(official, {k: v for k, v in new.items() if not k.startswith("_") or k == "_any_of"})
             merged["_extracted_by"] = ("myscheme_tags+" if official else "") + "llm"
             for key in ("_documents", "_conflicts"):      # derived by ingest.documents / ingest.conflicts
                 if key in old:

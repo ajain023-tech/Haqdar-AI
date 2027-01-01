@@ -73,6 +73,15 @@ class Hit:
         return asdict(self)
 
 
+# Criteria a person wrote (ingest/criteria_drafts.json, checklist imports, admin edits) or verified. Re-loading a
+# scheme (nightly refresh, HF loader, any upsert) keeps them: only set_criteria, a deliberate edit, replaces them.
+HUMAN_CRITERIA = ("manual-draft", "human", "admin-edit")
+
+
+def keeps_criteria(old_criteria: Optional[Dict[str, Any]], old_verification: Optional[str]) -> bool:
+    return old_verification == "verified" or (old_criteria or {}).get("_extracted_by") in HUMAN_CRITERIA
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -236,6 +245,8 @@ class MemoryStore(Store):
                     return sid, "unchanged"
                 self.versions.append({"scheme_id": sid, "content_hash": old.get("content_hash"),
                                       "criteria": old.get("criteria"), "captured_at": now_iso()})
+                if keeps_criteria(old.get("criteria"), old.get("verification")):
+                    row["criteria"] = old["criteria"]
                 row.update(id=sid, updated_at=now_iso())
                 self.schemes[sid] = row
                 return sid, "updated"
@@ -532,12 +543,14 @@ class PgStore(Store):
         vals["verification"] = vals["verification"] or "auto"
         vals["status"] = vals["status"] or "active"
         with self.pool.connection() as conn:
-            old = conn.execute("SELECT id, content_hash, criteria FROM schemes WHERE slug = %s",
+            old = conn.execute("SELECT id, content_hash, criteria, verification FROM schemes WHERE slug = %s",
                                (vals["slug"],)).fetchone()
             if old and old["content_hash"] and old["content_hash"] == vals["content_hash"]:
                 conn.execute("UPDATE schemes SET last_checked = now(), status = 'active' WHERE id = %s",
                              (old["id"],))
                 return old["id"], "unchanged"
+            if old and keeps_criteria(old["criteria"], old["verification"]):
+                vals["criteria"] = Jsonb(old["criteria"])
             if old:
                 conn.execute(
                     "INSERT INTO scheme_versions (scheme_id, content_hash, raw_text, criteria) "

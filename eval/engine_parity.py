@@ -20,6 +20,18 @@ from backend.rules.engine import evaluate
 OUT = os.path.join("frontend", "tests", "engine_fixtures.json")
 
 EDGE = [
+    # "any one of" groups: explicit (extraction) and regrouped (an old flattened extraction), crop / employer limits
+    {"slug": "edge-anyof", "name": "Maternity Support Any Of", "criteria": {
+        "gender": "female", "_extracted_by": "llm", "_any_of": [[
+            {"key": "social_category", "field": "social_category", "op": "any_of", "values": ["SC", "ST"]},
+            {"key": "bpl", "field": "bpl", "op": "true"},
+            {"key": "annual_income", "field": "annual_income", "op": "max", "value": 800000}]]}},
+    {"slug": "edge-flat", "name": "Flattened Target List", "criteria": {
+        "gender": "female", "bpl": True, "disability": True, "occupation": ["farmer"],
+        "annual_income": {"max": 800000}, "_extracted_by": "myscheme_tags+llm"}},
+    {"slug": "edge-coffee", "name": "Development Support for Coffee Growers", "criteria": {"occupation": ["farmer"]}},
+    {"slug": "edge-employer", "name": "Health Scheme", "criteria": {
+        "occupation": ["salaried"], "_not_expressible": ["Central Government employees and pensioners"]}},
     {"slug": "edge-jk", "name": "J&K Scheme", "criteria": {"states": ["Jammu & Kashmir"], "gender": "female"}},
     {"slug": "edge-float", "name": "Float Ranges", "criteria": {"land_acres": {"min": 0.5, "max": 2.5},
                                                                  "annual_income": {"max": 250000.5}}},

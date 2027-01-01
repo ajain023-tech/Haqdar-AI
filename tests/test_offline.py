@@ -12,7 +12,7 @@ from backend.features.offline import ENGINE_KEYS, bundle
 
 def test_bundle_has_central_and_state_schemes(store):
     b = bundle(store, "up")
-    assert b["state"] == "Uttar Pradesh" and b["version"] == 2
+    assert b["state"] == "Uttar Pradesh" and b["version"] == 3
     states = {s["state"] for s in b["schemes"]}
     assert states <= {"ALL", "Uttar Pradesh"} and "Uttar Pradesh" in states and "ALL" in states
     assert b["aliases"]["j and k"] == "Jammu And Kashmir" and b["short_codes"]["UP"] == "Uttar Pradesh"

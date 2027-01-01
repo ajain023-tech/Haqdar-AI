@@ -69,6 +69,10 @@ Fields:
 - marital_status: list from {marital}, or null (e.g. ["widowed"] for a widow pension)
 - residence: "rural" | "urban" | null
 - minority: true if only for religious minorities, else null
+- any_one_of: list of groups for "any one of the following" / "at least one of" / "or" lists. Each group is an
+  object with the fields above (e.g. {{"social_category": ["SC", "ST"], "disability": true, "bpl": true,
+  "annual_income": {{"max": 800000}}}} means SC/ST OR disabled OR BPL OR income under 8 lakh). Fields inside a
+  group must NOT also be set at the top level. [] when there is no such list.
 
 Scheme state: {state}
 Eligibility:
@@ -92,6 +96,8 @@ Fields for every scheme:
 - disability, bpl, minority: true if only for that group, else null
 - marital_status: list from {marital}, or null
 - residence: "rural" | "urban" | null
+- any_one_of: list of groups for "any one of" / "at least one of" / "or" lists; each group is an object with the
+  fields above (meet ANY field in it). Fields inside a group must NOT also be set at the top level. [] if none
 - benefit_amount: the main cash benefit in rupees PER YEAR as an int (one-time amounts as they are), or null;
   null for loans, awards, savings limits and money paid only after a death or accident
 - not_expressible: list of short plain-English conditions the fields above cannot hold (e.g. "from a
@@ -132,10 +138,57 @@ def normalise(raw: Dict[str, Any], state: str) -> Dict[str, Any]:
     if state != "ALL":
         states = [state]  # a state scheme is for that state, whatever the text implies
     gender = raw.get("gender") if raw.get("gender") in ("male", "female") else "any"
-    return {
+    groups = _groups(raw.get("any_one_of"))
+    grouped = {o["field"] for g in groups for o in g}
+    out = {
         "states": states,
         "age": _range(raw.get("age")),
         "gender": gender,
+        "occupation": _choices(raw.get("occupation"), OCCUPATIONS),
+        "land_acres": _range(raw.get("land_acres")),
+        "annual_income": _range(raw.get("annual_income")),
+        "social_category": _choices(raw.get("social_category"), CATEGORIES),
+        "disability": True if raw.get("disability") is True else None,
+        "bpl": True if raw.get("bpl") is True else None,
+        "marital_status": _choices(raw.get("marital_status"), MARITAL),
+        "residence": raw.get("residence") if raw.get("residence") in ("rural", "urban") else None,
+        "minority": True if raw.get("minority") is True else None,
+    }
+    for fld in grouped & set(out):             # a field inside an "any one of" group is not required on its own
+        out[fld] = None if fld != "gender" else "any"
+    if groups:
+        out["_any_of"] = groups
+    return out
+
+
+def _groups(raw: Any) -> List[List[Dict[str, Any]]]:
+    """LLM "any_one_of" -> [[requirement option, ...], ...] (see backend.rules.special.option). Groups of one option
+    are not groups: that option is simply required, so they are dropped here and the field stays top-level."""
+    from backend.rules.special import option
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for g in raw:
+        if not isinstance(g, dict):
+            continue
+        clean = normalise_fields(g)
+        opts = [o for o in (option(f, clean.get(f)) for f in GROUP_FIELDS) if o]
+        if len(opts) >= 2:
+            out.append(opts)
+    return out
+
+
+GROUP_FIELDS = ("social_category", "disability", "bpl", "minority", "occupation", "marital_status", "residence",
+                "annual_income", "land_acres", "gender")
+
+
+def normalise_fields(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """The field-level cleaning of normalise(), without states (used inside "any one of" groups)."""
+    return {
+        "age": _range(raw.get("age")),
+        "gender": raw.get("gender") if raw.get("gender") in ("male", "female") else None,
         "occupation": _choices(raw.get("occupation"), OCCUPATIONS),
         "land_acres": _range(raw.get("land_acres")),
         "annual_income": _range(raw.get("annual_income")),
@@ -179,23 +232,30 @@ def criteria_from_tags(tags: Dict[str, List[str]], age_filter: Optional[Dict[str
     c["gender"] = "female" if genders == {"Female"} else ("male" if genders == {"Male"} else "any")
     occ = [TAG_OCCUPATION[v] for v in tags.get("occupation") or [] if v in TAG_OCCUPATION]
     occ += [TAG_EMPLOYMENT[v] for v in tags.get("employmentStatus") or [] if v in TAG_EMPLOYMENT]
-    if "Yes" in (tags.get("isStudent") or []) and "student" not in occ:
+    if _only_yes(tags, "isStudent") and "student" not in occ:
         occ.append("student")
     c["occupation"] = list(dict.fromkeys(occ)) or None
-    cats = [TAG_CASTE[v] for v in tags.get("caste") or [] if v in TAG_CASTE]
-    c["social_category"] = list(dict.fromkeys(cats)) or None
-    if "Yes" in (tags.get("minority") or []) and not c["social_category"]:
+    cats = list(dict.fromkeys(TAG_CASTE[v] for v in tags.get("caste") or [] if v in TAG_CASTE))
+    # A facet that lists every value excludes nobody: no condition (not "must be all of them").
+    c["social_category"] = cats if cats and not {"SC", "ST", "OBC", "General"} <= set(cats) else None
+    if _only_yes(tags, "minority") and not c["social_category"]:
         c["minority"] = True
-    if "Yes" in (tags.get("disability") or []):
+    if _only_yes(tags, "disability"):
         c["disability"] = True
-    if "Yes" in (tags.get("isBpl") or []):
+    if _only_yes(tags, "isBpl"):
         c["bpl"] = True
-    marital = [TAG_MARITAL[v] for v in tags.get("maritalStatus") or [] if v in TAG_MARITAL]
-    c["marital_status"] = marital or None
+    marital = list(dict.fromkeys(TAG_MARITAL[v] for v in tags.get("maritalStatus") or [] if v in TAG_MARITAL))
+    c["marital_status"] = marital if marital and len(set(marital)) < len(set(TAG_MARITAL.values())) else None
     res = set(tags.get("residence") or [])
     c["residence"] = "rural" if res == {"Rural"} else ("urban" if res == {"Urban"} else None)
     c["age"] = _age_from_listing(age_filter)
     return c
+
+
+def _only_yes(tags: Dict[str, List[str]], facet: str) -> bool:
+    """A yes/no facet is a condition only when tagged Yes alone: tagged Yes and No, it is open to both."""
+    vals = {str(v).strip().lower() for v in tags.get(facet) or []}
+    return "yes" in vals and "no" not in vals
 
 
 def _age_from_listing(age_filter: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -216,7 +276,10 @@ def _age_from_listing(age_filter: Optional[Dict[str, Any]]) -> Optional[Dict[str
 def merge_criteria(official: Dict[str, Any], extracted: Dict[str, Any]) -> Dict[str, Any]:
     """Official tags win on the fields they set; text extraction fills the rest (income, land, ...)."""
     out = dict(extracted or {})
+    grouped = {o.get("field") for g in out.get("_any_of") or [] for o in g}
     for k, v in (official or {}).items():
+        if k in grouped:
+            continue      # one option of an "any one of" list (a BPL tag on "SC/ST or BPL or ..."), not a rule
         if k == "gender" and v == "any":
             out.setdefault("gender", "any")
             continue

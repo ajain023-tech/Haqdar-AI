@@ -16,10 +16,10 @@ from typing import Any, Dict, List, Optional
 from backend.core.states import ALIASES, SHORT_CODES, _DOTTED_CODES, canonical_state
 from backend.features.household import CASH_TYPES, MONEY_CAP, closing
 from backend.rules.engine import MARITAL_IMPLIES, OCCUPATION_IMPLIES
-from backend.rules.special import EDUCATION_LEVELS, LABELS, is_grant, requirements
+from backend.rules.special import EDUCATION_LEVELS, LABELS, effective_criteria, is_grant, requirements
 from backend.features.ranking import pension_group
 
-VERSION = 2   # 2: criteria._requires / _open (special conditions), req_labels
+VERSION = 3   # 3: "any one of" groups (either + max);  2: criteria._requires / _open (special conditions), req_labels
 ENGINE_KEYS = ("states", "age", "gender", "occupation", "land_acres", "annual_income", "social_category", "disability",
                "bpl", "marital_status", "residence", "minority", "_extracted_by", "_not_expressible", "_requires", "_open")
 
@@ -41,7 +41,7 @@ def countable_base(scheme: Dict[str, Any]) -> int:
 
 
 def slim(scheme: Dict[str, Any]) -> Dict[str, Any]:
-    c = scheme.get("criteria") or {}
+    c, _ = effective_criteria(scheme)    # "any one of" fields leave the one-by-one checks; requirements() has them
     special = requirements(scheme)       # precomputed: the browser engine never needs rules/special.py's patterns
     crit = {k: c[k] for k in ENGINE_KEYS if c.get(k) not in (None, [], {})}
     crit["_requires"], crit["_open"] = special["requires"], special["open"]

@@ -27,11 +27,12 @@ export interface Criteria {
 }
 export interface Requirement {
   key: string;
-  op: "any_of" | "true" | "min" | "min_level" | "never" | "confirm" | "either";
+  op: "any_of" | "true" | "min" | "max" | "min_level" | "never" | "confirm" | "either";
   options?: Requirement[];
   field?: string;
   values?: string[];
   value?: number | string;
+  soft?: boolean;                     // inferred "any one of" group: met gives "maybe", not "eligible"
 }
 export interface BundleScheme {
   id: number;
@@ -197,6 +198,7 @@ function checkRequirement(req: Requirement, profile: EProfile, t: Tables): boole
     if (!isSet(val) && fld === "children" && profile.girl_children) val = profile.girl_children;
     return isSet(val) ? Number(val) >= Number(req.value) : null;
   }
+  if (req.op === "max") return isSet(val) ? Number(val) <= Number(req.value) : null;
   if (req.op === "min_level") {
     if (!val) return null;
     const levels = t.education_levels || [];
@@ -293,8 +295,15 @@ export function evaluateOne(profile: EProfile, scheme: BundleScheme, t: Tables, 
     if (req.op === "never") { fails.push(fmt(tx.flag_only, { v: who })); continue; }
     if (req.op === "confirm") { confirm.push(who); continue; }
     const met = checkRequirement(req, profile, t);
-    if (met === null) { if (!v.missing.includes(fld)) v.missing.push(fld); }
+    if (met === null && req.op === "either" && !req.field) {
+      // ask about the options the profile doesn't answer yet (BPL? category? ...)
+      for (const o of req.options || []) {
+        const of = o.field || o.key;
+        if (checkRequirement(o, profile, t) === null && !v.missing.includes(of)) v.missing.push(of);
+      }
+    } else if (met === null) { if (!v.missing.includes(fld)) v.missing.push(fld); }
     else if (!met) fails.push(fmt(tx.flag_only, { v: who }));
+    else if (req.soft) confirm.push(who);       // an inferred "any one of" group: met, but check the official list
     else ok.push(fmt(tx.flag_ok, { v: who }));
   }
 

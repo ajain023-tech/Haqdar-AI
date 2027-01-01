@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
 from backend.core.states import normalise_state
-from backend.rules.special import education_rank, label as req_label, requirements
+from backend.rules.special import education_rank, effective_criteria, label as req_label, requirements
 
 ORDER = {"eligible": 0, "maybe": 1, "no": 2}
 
@@ -150,6 +150,8 @@ def _check_requirement(req: Dict[str, Any], profile: Dict[str, Any]) -> Optional
         if val is None and fld == "children" and profile.get("girl_children"):
             val = profile["girl_children"]
         return None if val is None else float(val) >= float(req["value"])
+    if op == "max":
+        return None if val is None else float(val) <= float(req["value"])
     if op == "min_level":
         return None if not val else education_rank(val) >= education_rank(req["value"])
     return None
@@ -157,7 +159,7 @@ def _check_requirement(req: Dict[str, Any], profile: Dict[str, Any]) -> Optional
 
 def evaluate_one(profile: Dict[str, Any], scheme: Dict[str, Any], lang: str = "en") -> Verdict:
     t = T.get(lang, T["en"])
-    c = scheme.get("criteria") or {}
+    c, _groups = effective_criteria(scheme)    # "any one of" lists come back as groups inside requirements()
     special = requirements(scheme)
     v = Verdict(scheme["id"], scheme["slug"], scheme["name"], "eligible", also_check=list(special["open"]))
     fails: List[str] = []
@@ -277,10 +279,19 @@ def evaluate_one(profile: Dict[str, Any], scheme: Dict[str, Any], lang: str = "e
         elif req["op"] == "confirm":
             confirm.append(who)
             note(fld, "unknown", who)
+        elif met is None and req["op"] == "either" and not req.get("field"):
+            # ask about the options the profile doesn't answer yet (BPL? category? ...)
+            for o in req.get("options") or []:
+                if _check_requirement(o, profile) is None and (o.get("field") or o["key"]) not in v.missing:
+                    v.missing.append(o.get("field") or o["key"])
+            note(fld, "unknown", UNKNOWN.get(lang, UNKNOWN["en"]).format(v=t["flag_only"].format(v=who)))
         elif met is None:
             unknown(fld, t["flag_only"].format(v=who))
         elif not met:
             fail(fld, t["flag_only"].format(v=who))
+        elif req.get("soft"):
+            confirm.append(who)        # an inferred "any one of" group: met, but the official list must be checked
+            note(fld, "unknown", who)
         else:
             good(fld, t["flag_ok"].format(v=who))
     for text in v.also_check:
