@@ -79,7 +79,7 @@ def test_no_flags_on_clean_text():
 def test_verdict_rules():
     off = [{"kind": "official"}]
     assert verdict("official", off, []) == "green"
-    assert verdict("official", [], []) == "green"
+    assert verdict("official", [], []) == "yellow"      # a real scheme's name alone is not enough for green
     assert verdict("official", [{"kind": "shortener"}], []) == "yellow"
     assert verdict("similar", [], []) == "yellow"
     assert verdict("official", [{"kind": "lookalike"}], []) == "red"

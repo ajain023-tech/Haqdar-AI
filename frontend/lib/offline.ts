@@ -2,6 +2,7 @@
 // and answer the eligibility form and the scheme checker with the TypeScript port of the rule engine when there's no
 // network. Results say "offline result, last updated <date>". Kill switch: NEXT_PUBLIC_OFFLINE_ENGINE=0.
 import { API_URL } from "./api";
+import { FLAG_TEXT, level as scamLevel, liteFlags, linkKinds } from "./scamLite";
 import { evaluate, moneyTotal, type Bundle, type BundleScheme } from "./engine";
 import type { CheckResult, EligibilityResponse, Lang, Profile, Verdict } from "./types";
 
@@ -73,14 +74,6 @@ export async function offlineEligibility(profile: Profile, lang: Lang): Promise<
   };
 }
 
-const FLAG_RE: [RegExp, string, string][] = [
-  [/\botp\b|ओटीपी/i, "asks for an OTP: never share it", "ओटीपी माँगता है: कभी न बताएँ"],
-  [/upi\s*pin|\bpin\b|पिन/i, "asks for a PIN: you only enter a PIN to pay", "पिन माँगता है: पिन सिर्फ़ पैसे भेजने के लिए डलता है"],
-  [/fee|शुल्क|फीस|₹\s*\d+\s*(jama|जमा)/i, "asks for a fee: applying is free", "शुल्क माँगता है: आवेदन मुफ़्त है"],
-  [/bit\.ly|tinyurl|cutt\.ly|t\.co\//i, "has a short link: don't click", "छोटा लिंक है: क्लिक न करें"],
-  [/aaj hi|आज ही|last date today|limited seats|सीमित/i, "pushes you to hurry", "जल्दी करने का दबाव"],
-];
-
 /** A smaller /check when offline: does the name match a scheme in the bundle + the most common red flags. */
 export async function offlineCheck(text: string, lang: "en" | "hi"): Promise<CheckResult | null> {
   const b = await loadBundle(offlineMeta()?.state);
@@ -92,9 +85,12 @@ export async function offlineCheck(text: string, lang: "en" | "hi"): Promise<Che
     const hit = nw.filter((w) => words.has(w)).length;
     return { s, share: nw.length ? hit / nw.length : 0 };
   }).filter((x) => x.share > 0).sort((a, b2) => b2.share - a.share).slice(0, 3);
-  const flags = FLAG_RE.filter(([re]) => re.test(text)).map(([, en, hi]) => (lang === "hi" ? hi : en));
+  const codes = liteFlags(text);
+  const kinds = linkKinds(text);
   const verdict = scored[0]?.share >= 0.6 ? "official" : scored.length ? "similar" : "not_found";
-  const level = flags.length && verdict !== "official" ? "red" : verdict === "official" && !flags.length ? "green" : flags.length ? "red" : "yellow";
+  const level = scamLevel(verdict, codes, kinds);
+  const flags = [...codes, ...(kinds.includes("lookalike") ? ["lookalike"] : [])]
+    .map((c) => FLAG_TEXT[c][lang === "hi" ? 1 : 0]);
   const when = new Date(b.generated).toLocaleDateString(lang === "hi" ? "hi-IN" : "en-IN");
   return {
     verdict, named: null, red_flags: flags, level,

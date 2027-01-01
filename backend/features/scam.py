@@ -6,7 +6,8 @@
           "reasons": [...], "share_text": "...", ...plus the v1 checker fields (verdict, matches, advice)}
 
 Deterministic, no LLM, no network: a link is never opened, only its address is read.
-  🟢 official : the scheme matches official data, no red flags, every link is a government address (or none)
+  🟢 official : the scheme matches official data, no red flags, and it links to a government address (every link
+                is one). Naming a real scheme alone is not enough: anyone can copy a scheme's name.
   🟡 similar  : no hard scam signal, but the exact scheme or link can't be verified (shorteners, unknown sites)
   🔴 scam     : a look-alike government address, asks for OTP / UPI PIN / a fee / Aadhaar photo on chat / an APK,
                 or the scheme is not in official data and the message carries a red flag or non-government link
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -36,7 +38,9 @@ RISKY_TLDS = (".xyz", ".top", ".online", ".site", ".info", ".click", ".live", ".
               ".store", ".fun", ".work", ".link", ".rest", ".cyou", ".sbs", ".monster", ".tk", ".ml", ".ga", ".cf")
 GOVISH = re.compile(r"gov|govt|sarkar|sarkari|yojana|yojna|scheme|kisan|pmay|pmjay|aadhaa?r|uidai|ration|pension|"
                     r"scholarship|ayushman|ujjwala|ladli|subsidy")
-URL_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"')\]]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:/[^\s<>\"')\]]*)?", re.I)
+# bare domains may contain any letters (a Cyrillic "а" in "pmkisаn.gov.in" must stay part of the address)
+URL_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"')\]]+|(?<![\w@])(?:[^\W_](?:[\w-]*[^\W_])?\.)+[a-z]{2,24}"
+                    r"(?:/[^\s<>\"')\]]*)?", re.I)
 FILE_EXT = re.compile(r"\.(?:jpg|jpeg|png|pdf|mp4|apk|docx?)$", re.I)
 
 # code, severity (hard = scam on its own), pattern (English, Hindi, Hinglish)
@@ -107,6 +111,53 @@ SHARE = {
 }
 
 
+# ---- normalising what people paste --------------------------------------------------------------------------------
+_INVISIBLE = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+                        "\ufeff]")
+# Latin look-alikes from Cyrillic and Greek (the ones used in fake links and disguised words)
+CONFUSABLES = str.maketrans({
+    "а": "a", "в": "b", "с": "c", "ԁ": "d", "е": "e", "ё": "e", "һ": "h", "і": "i", "ї": "i", "ј": "j", "к": "k",
+    "ӏ": "l", "м": "m", "н": "h", "о": "o", "р": "p", "ԛ": "q", "ѕ": "s", "т": "t", "у": "y", "х": "x", "ү": "y",
+    "ԝ": "w", "ɡ": "g", "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p",
+    "τ": "t", "υ": "u", "χ": "x", "ω": "w", "ѵ": "v", "ɑ": "a", "ı": "i",
+})
+SENSITIVE = {"otp", "upi", "pin", "mpin", "cvv", "kyc", "atm"}
+_DOTTED = re.compile(r"(?<![\w])(?:[a-z0-9][.\-_*·•|/]{1,3}){1,4}[a-z0-9](?![\w])", re.I)     # O.T.P, U-P-I
+_SPACED = re.compile(r"(?<![\w])(?:[a-z0-9]\s{1,3}){1,4}[a-z0-9](?![\w])", re.I)                  # O T P
+_DIGIT_AS_LETTER = str.maketrans({"0": "o", "1": "i", "7": "t", "5": "s"})
+_DEV_SPACED = re.compile(r"ओ[\s.\-_*]*टी[\s.\-_*]*पी")
+
+
+def normalise_text(text: str) -> str:
+    """Lower-case text with tricks undone: full-width letters (ＯＴＰ), zero-width spaces, Cyrillic look-alikes, and
+    spelled-out words ("O.T.P", "O T P", "0TP", "U.P.I P.I.N") collapsed back into otp / upi pin."""
+    t = unicodedata.normalize("NFKC", text or "")
+    t = _INVISIBLE.sub("", t).casefold()
+    t = t.translate(CONFUSABLES)
+
+    def collapse(m: re.Match) -> str:
+        word = re.sub(r"[^a-z0-9]", "", m.group(0))
+        cand = word.translate(_DIGIT_AS_LETTER)
+        return cand if cand in SENSITIVE else m.group(0)
+
+    t = _SPACED.sub(collapse, _DOTTED.sub(collapse, t))
+    t = re.sub(r"(?<![\w])[o0][t7]p(?![\w])", "otp", t)
+    return _DEV_SPACED.sub("ओटीपी", t)
+
+
+# Safety advice ("Never share your OTP", "OTP kisi ko mat batao") is the opposite of a request for one.
+_ADVICE_NEG = re.compile(r"\b(never|don'?t|do not|dont|not to|mat|nahi|nahin|kabhi na)\b|किसी\s*(को|से)\s*(न|ना|मत)"
+                         r"(?![\u0900-\u097F])|(?<![\u0900-\u097F])(मत|कभी न|न)(?![\u0900-\u097F])", re.I)
+_ADVICE_VERB = re.compile(r"\b(share|give|tell|disclose|send|reveal|bata\w*|bhej\w*|de|dein|do)\b|बता\w*|साझा|भेज\w*|"
+                          r"(?<![\u0900-\u097F])दें(?![\u0900-\u097F])|asks? for", re.I)
+_CLAUSES = re.compile(r"[.!?।;\n]+|,\s*(?:but|lekin|par|magar)\s|\s(?:but|lekin|magar)\s|\sलेकिन\s|\sमगर\s", re.I)
+
+
+def without_advice(low: str) -> str:
+    """Drop the clauses that warn against sharing something, keep the rest (a real request after a warning stays)."""
+    return " . ".join(c for c in _CLAUSES.split(low) if c and not (_ADVICE_NEG.search(c) and _ADVICE_VERB.search(c)))
+
+
 def levenshtein(a: str, b: str) -> int:
     if a == b:
         return 0
@@ -141,7 +192,24 @@ def extract_urls(text: str) -> List[str]:
     return out
 
 
+def _deceptive(host: str) -> bool:
+    """Non-Latin letters or punycode in an address: a look-alike of a real one, whatever it ends with."""
+    return not host.isascii() or any(label.startswith("xn--") for label in host.split("."))
+
+
+def _fold_host(host: str) -> str:
+    """Punycode decoded and look-alike letters folded to Latin ('xn--pmkisn-2we.gov.in' -> 'pmkisan.gov.in')."""
+    try:
+        host = ".".join(label.encode("ascii").decode("idna") if label.startswith("xn--") else label
+                        for label in host.split("."))
+    except (UnicodeError, ValueError):
+        pass
+    return unicodedata.normalize("NFKC", host).casefold().translate(CONFUSABLES)
+
+
 def is_official(host: str) -> bool:
+    if _deceptive(host):
+        return False
     host = host.removeprefix("www.")
     return host in OFFICIAL_HOSTS or host.endswith(OFFICIAL_SUFFIXES)
 
@@ -171,7 +239,12 @@ def check_url(url: str, lang: str = "en") -> Dict[str, Any]:
     host = _host(url)
     bare = host.removeprefix("www.")
     nearest: Optional[str] = None
-    if is_official(host):
+    if _deceptive(host):
+        kind = "lookalike"                                       # Cyrillic / Greek letters or punycode
+        folded = _fold_host(bare)
+        nearest = next((k for k in KNOWN if k == folded or folded.endswith("." + k)), None) or \
+            (folded if folded.isascii() and folded.endswith(OFFICIAL_SUFFIXES) else None)
+    elif is_official(host):
         kind = "official"
     elif bare in SHORTENERS:
         kind = "shortener"
@@ -196,7 +269,7 @@ def check_url(url: str, lang: str = "en") -> Dict[str, Any]:
 
 def flags(text: str, lang: str = "en") -> List[Dict[str, str]]:
     t = FLAG_TEXT["hi" if lang == "hi" else "en"]
-    low = (text or "").lower()
+    low = without_advice(normalise_text(text))
     return [{"code": code, "severity": sev, "message": t[code]} for code, sev, pat in FLAGS if re.search(pat, low, re.I)]
 
 
@@ -209,8 +282,8 @@ def verdict(scheme_verdict: str, urls: List[Dict[str, Any]], fl: List[Dict[str, 
         return "red"
     if len(fl) + sum(u["kind"] != "official" for u in urls) >= 3:     # many soft signals together
         return "red"
-    if scheme_verdict == "official" and not fl and kinds <= {"official"}:
-        return "green"
+    if scheme_verdict == "official" and not fl and kinds == {"official"}:
+        return "green"          # a real scheme AND an official link: a copied scheme name alone is not enough
     return "yellow"
 
 
