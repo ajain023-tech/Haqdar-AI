@@ -7,7 +7,7 @@ import { PortalStrip } from "@/components/PortalStrip";
 import { Landing } from "@/components/Landing";
 import { UpdatesPanel } from "@/components/UpdatesPanel";
 import { ListenButton, VoiceInput } from "@/components/VoiceInput";
-import { ApiError, chat } from "@/lib/api";
+import { chat, errorKind } from "@/lib/api";
 import { encodeProfile, loadProfile } from "@/lib/share";
 import type { ChatFinal, Profile, SchemeCard as Card } from "@/lib/types";
 
@@ -77,7 +77,8 @@ export default function Home() {
         }
       }
     } catch (e) {
-      const err = e instanceof ApiError ? (e.status === 0 ? t.errNetwork : e.status === 429 ? t.errRate : t.errServer) : t.errServer;
+      const kind = errorKind(e);
+      const err = kind === "network" ? t.errNetwork : kind === "rate" ? t.errRate : t.errServer;
       patch(aid, { streaming: false, error: err });
     } finally {
       patch(aid, { streaming: false });

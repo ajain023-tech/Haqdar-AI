@@ -11,7 +11,7 @@ import { usePrefs } from "@/components/Prefs";
 import { DocumentReadiness, MoneyBanner } from "@/components/ResultExtras";
 import { SaveAndQr, WhatIf, WhyNot } from "@/components/ResultTools";
 import { formatDate, VerificationBadge } from "@/components/SchemeCard";
-import { eligibility } from "@/lib/api";
+import { eligibility, errorText } from "@/lib/api";
 import { FIELD_LABELS } from "@/lib/i18n";
 import { decodeProfile, encodeProfile } from "@/lib/share";
 import type { EligibilityResponse, Verdict } from "@/lib/types";
@@ -23,7 +23,7 @@ function Result() {
   const router = useRouter();
   const { lang, setLang, t } = usePrefs();
   const [data, setData] = useState<EligibilityResponse | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const [offlineReady, setOfflineReady] = useState(false);
   const [tab, setTab] = useState<"schemes" | "documents">(params.get("tab") === "documents" ? "documents" : "schemes");
   useEffect(() => { if (params.get("tab") === "documents") setTab("documents"); }, [params]);
@@ -41,7 +41,7 @@ function Result() {
       if (d.money) import("@/lib/tracker").then((m) => m.rememberEligibleTotal(d.money?.eligible_total ?? 0));
       if (!d.offline) import("@/lib/offline").then((m) => m.primeOffline(profile.state))   // ready for next time offline
         .then(() => import("@/lib/offline")).then((m) => setOfflineReady(!!m.offlineMeta())).catch(() => undefined);
-    }).catch(() => setError(true));
+    }).catch((e) => setError(e ?? "error"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.get("p"), lang]);
 
@@ -66,8 +66,8 @@ function Result() {
           ))}
         </ul>
       </div>
-      {error && <p className="card text-rose-800">{t.errNetwork}</p>}
-      {!data && !error && <p className="animate-pulse text-stone-500">{t.thinking}</p>}
+      {error != null && <p className="card text-rose-800" role="alert">{errorText(error, lang)}</p>}
+      {!data && error == null && <p className="animate-pulse text-stone-500">{t.thinking}</p>}
       {data?.offline && (
         <p role="status" className="card border-amber-300 bg-amber-50 text-sm text-amber-900">
           {lang === "hi" ? "📴 ऑफ़लाइन नतीजा, आँकड़े आख़िरी बार अपडेट: " : "📴 Offline result, last updated "}

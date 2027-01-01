@@ -62,10 +62,10 @@ DATA_CREDIT = "Data: myScheme.gov.in, Govt. of India"
 app = FastAPI(title="Haqdar AI", version=VERSION,
               description="Hakk se, apni yojana. Unofficial assistant; " + DATA_CREDIT)
 settings = get_settings()
+app.add_middleware(RateLimitMiddleware)
+# added last = outermost, so responses the rate limiter returns itself (429) carry CORS headers too
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins or ["*"], allow_methods=["*"],
                    allow_headers=["*"])
-
-app.add_middleware(RateLimitMiddleware)
 
 _ingest_lock = threading.Lock()
 _ingest_state: Dict[str, Any] = {"running": False, "last": None}

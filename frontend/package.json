@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test": "node --no-warnings --test tests/*.test.mjs",
     "test:engine": "cd .. && python -m eval.engine_parity && node --no-warnings frontend/tests/engine_parity.mjs"
   },
   "dependencies": {

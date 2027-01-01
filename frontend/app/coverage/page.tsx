@@ -2,22 +2,22 @@
 // Coverage dashboard: schemes loaded per state, how many have checkable rules, how many are hand-verified.
 import { useEffect, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
-import { coverage } from "@/lib/api";
+import { coverage, errorText } from "@/lib/api";
 import type { Coverage } from "@/lib/types";
 
 export default function CoveragePage() {
   const { lang, t } = usePrefs();
   const [data, setData] = useState<Coverage | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => { coverage().then(setData).catch(() => setError(true)); }, []);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => { coverage().then(setData).catch((e) => setError(e ?? "error")); }, []);
   const n = (x: number) => x.toLocaleString(lang === "hi" ? "hi-IN" : "en-IN");
 
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">{t.coverageTitle}</h1>
       <p className="text-sm text-stone-600">{t.coverageHelp}</p>
-      {error && <p className="card text-rose-800">{t.errNetwork}</p>}
-      {!data && !error && <p className="animate-pulse text-stone-500">{t.thinking}</p>}
+      {error != null && <p className="card text-rose-800" role="alert">{errorText(error, lang)}</p>}
+      {!data && error == null && <p className="animate-pulse text-stone-500">{t.thinking}</p>}
       {data && (
         <>
           <div className="card">

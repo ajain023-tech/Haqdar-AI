@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { usePrefs } from "@/components/Prefs";
-import { schemeList } from "@/lib/api";
+import { errorText, schemeList } from "@/lib/api";
 import { STATES } from "@/lib/states";
 
 type Row = { slug: string; name: string; state: string | null; category: string | null };
@@ -15,13 +15,13 @@ export default function BrowsePage() {
   const [category, setCategory] = useState("");
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const [shown, setShown] = useState(PAGE);
 
   useEffect(() => {
     setRows(null);
     setShown(PAGE);
-    schemeList(state || undefined).then(setRows).catch(() => setError(true));
+    schemeList(state || undefined).then(setRows).catch((e) => setError(e ?? "error"));
   }, [state]);
 
   const categories = useMemo(() => [...new Set((rows || []).map((r) => r.category).filter(Boolean) as string[])].sort(), [rows]);
@@ -44,8 +44,8 @@ export default function BrowsePage() {
         <input className="col-span-2 rounded-lg border border-stone-300 px-3 py-2" placeholder={t.searchNames}
           value={q} onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} />
       </div>
-      {error && <p className="card text-rose-800">{t.errNetwork}</p>}
-      {!rows && !error && <p className="animate-pulse text-stone-500">{t.thinking}</p>}
+      {error != null && <p className="card text-rose-800" role="alert">{errorText(error, lang)}</p>}
+      {!rows && error == null && <p className="animate-pulse text-stone-500">{t.thinking}</p>}
       {rows && <p className="text-sm text-stone-500">{list.length.toLocaleString(lang === "hi" ? "hi-IN" : "en-IN")} {t.colSchemes}</p>}
       <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200 bg-white">
         {list.slice(0, shown).map((r) => (

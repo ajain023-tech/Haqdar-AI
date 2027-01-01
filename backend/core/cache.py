@@ -7,6 +7,7 @@ different profiles never share an answer.
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import re
 import threading
@@ -107,6 +108,10 @@ class UpstashRestCache(Cache):
 
     def __init__(self, url: str, token: str) -> None:
         import httpx
+        from urllib.parse import urlparse
+        u = urlparse(url or "")
+        if u.scheme not in ("http", "https") or not u.netloc:
+            raise ValueError("UPSTASH_REDIS_REST_URL must be an http(s) URL")
         self.url = url.rstrip("/")
         self.client = httpx.Client(timeout=3.0, headers={"Authorization": f"Bearer {token}"})
 
@@ -139,17 +144,22 @@ class UpstashRestCache(Cache):
 
 
 _cache: Optional[Cache] = None
+log = logging.getLogger("haqdar.cache")
 
 
 def get_cache() -> Cache:
     global _cache
     if _cache is None:
         s = get_settings()
-        if s.redis_url:
-            _cache = RedisCache(s.redis_url)
-        elif s.upstash_rest_url and s.upstash_rest_token:
-            _cache = UpstashRestCache(s.upstash_rest_url, s.upstash_rest_token)
-        else:
+        try:
+            if s.redis_url:
+                _cache = RedisCache(s.redis_url)
+            elif s.upstash_rest_url and s.upstash_rest_token:
+                _cache = UpstashRestCache(s.upstash_rest_url, s.upstash_rest_token)
+        except Exception as e:  # noqa: BLE001 - a bad cache URL must not take the app down
+            log.warning("cache URL unusable (%s); using the in-process cache", e)
+            _cache = None
+        if _cache is None:
             _cache = MemoryCache()
     return _cache
 

@@ -8,11 +8,8 @@ import type {
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 export const USE_MOCK = !API_URL || process.env.NEXT_PUBLIC_USE_MOCK === "1";
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
+import { ApiError } from "./errors";
+export { ApiError, errorKind, errorText, type ErrorKind } from "./errors";
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -294,18 +291,6 @@ export function adminDecide(token: string, slug: string, action: "approve" | "ed
   criteria?: Record<string, unknown>): Promise<Record<string, unknown>> {
   return json(`/admin/review/${encodeURIComponent(slug)}`, { method: "POST", headers: { "X-Admin-Token": token },
     body: JSON.stringify({ action, criteria }) });
-}
-
-/** Friendly text for an API error (429 = rate limit, 0 = no network). */
-export function errorText(e: unknown, lang: string): string {
-  const hi = lang === "hi";
-  if (e instanceof ApiError) {
-    if (e.status === 429) return hi ? "अभी बहुत सारे अनुरोध हैं। कृपया एक मिनट रुककर फिर कोशिश करें।" : "Too many requests right now. Please wait a minute and try again.";
-    if (e.status === 0) return hi ? "सर्वर तक नहीं पहुँच पाए। इंटरनेट जाँचें।" : "Can't reach the server. Check your internet.";
-    if (e.status === 503) return hi ? "यह सुविधा अभी सर्वर पर चालू नहीं है।" : "This feature isn't switched on on the server yet.";
-    if (e.status < 500 && e.message) return e.message;
-  }
-  return hi ? "कुछ गड़बड़ हुई। कृपया फिर कोशिश करें।" : "Something went wrong. Please try again.";
 }
 
 export function health(): Promise<{ status: string; version: string; db: boolean; store: string; llm: string }> {

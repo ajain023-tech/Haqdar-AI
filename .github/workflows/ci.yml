@@ -54,6 +54,8 @@ jobs:
         run: npm run build
       - name: Typecheck
         run: npm run typecheck
+      - name: Unit tests (node:test)
+        run: npm test
 
   eval-live:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

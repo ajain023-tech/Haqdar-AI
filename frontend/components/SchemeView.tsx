@@ -9,7 +9,7 @@ import { CalendarButton, DocCheck, NearestOffice } from "@/components/SchemeActi
 import { formatDate, VerificationBadge } from "@/components/SchemeCard";
 import { StuckFlow } from "@/components/StuckFlow";
 import { TrackButton } from "@/components/TrackButton";
-import { USE_MOCK } from "@/lib/api";
+import { errorText, USE_MOCK } from "@/lib/api";
 import { scheme as fetchScheme } from "@/lib/api";
 import { FIELD_LABELS } from "@/lib/i18n";
 import type { SchemeDetail } from "@/lib/types";
@@ -18,7 +18,7 @@ export function SchemeView() {
   const { slug } = useParams<{ slug: string }>();
   const { lang, t } = usePrefs();
   const [s, setS] = useState<SchemeDetail | null | undefined>(undefined);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const [done, setDone] = useState<Record<string, boolean>>({});
   const key = `haqdar.checklist.${slug}`;
   const [stuckOpen, setStuckOpen] = useState(false);
@@ -29,10 +29,10 @@ export function SchemeView() {
     // Cache the last good copy so the checklist opens offline.
     fetchScheme(slug)
       .then((d) => { setS(d); if (d) localStorage.setItem(`${key}.scheme`, JSON.stringify(d)); })
-      .catch(() => {
+      .catch((e) => {
         const cached = localStorage.getItem(`${key}.scheme`);
         if (cached) setS(JSON.parse(cached));
-        else setError(true);
+        else setError(e ?? "error");
       });
   }, [slug, key]);
 
@@ -42,7 +42,7 @@ export function SchemeView() {
     localStorage.setItem(key, JSON.stringify(next));
   }
 
-  if (error) return <p className="card text-rose-800">{t.errNetwork}</p>;
+  if (error != null) return <p className="card text-rose-800" role="alert">{errorText(error, lang)}</p>;
   if (s === undefined) return <p className="animate-pulse text-stone-500">{t.thinking}</p>;
   if (s === null) return <p className="card">{t.notFound}</p>;
 
